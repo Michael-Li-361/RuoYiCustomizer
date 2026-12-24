@@ -117,3 +117,13 @@ test('取消、目标冲突与写入失败都清除暂存资源',()=>withTemp(as
  assert.deepEqual(fs.readdirSync(dir),['result.zip'])
  assert.equal(fs.readFileSync(output.dir+'.zip','utf8'),'既有文件')
 }))
+
+test('只迁移 Java 包时可独立保留原 Maven groupId',()=>withTemp(async dir=>{
+ const input=path.join(dir,'input.zip')
+ await writeZip(input,original)
+ const settings={...base,front:false,pkg:'org.example.grid',project:'only-package',merged:true}
+ const result=await plan([input],dir,settings)
+ const source=identify(result.files,'back')
+ assert.equal(source.pkg,settings.pkg)
+ assert.equal(source.group,'com.ruoyi')
+}))
