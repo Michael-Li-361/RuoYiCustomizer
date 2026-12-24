@@ -93,12 +93,18 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
  text=text.replace(/(<mainClass(?:\s[^>]*)?>)([\s\S]*?)(<\/mainClass\s*>)/g,(_,open,value:string,close)=>
    open+replaceEntry(value)+close)
  const springKeys=p.springLaunchKeys
- if(c.config&&springKeys?.length&&file===p.admin+'/pom.xml'){
+ if(c.config&&c.config!==p.config&&springKeys?.length&&file===p.admin+'/pom.xml'){
+   const mavenKeys=new Set(p.mavenLaunchKeys)
+   if(mavenKeys.has(p.name+'.version'))mavenKeys.add(n.artifact+'.version')
    const launch=/<(arguments|commandlineArguments|jvmArguments|systemPropertyVariables|environmentVariables)\b[^>]*>[\s\S]*?<\/\1\s*>/g
    text=text.replace(/<plugin\b[^>]*>[\s\S]*?<\/plugin\s*>/g,plugin=>{
      if(!/<artifactId>\s*spring-boot-maven-plugin\s*<\/artifactId>/.test(plugin))return plugin
-     return plugin.replace(launch,args=>args.replace(/(\$\{)([^{}:\s]+)(?=[:}])/g,(all,start,key:string)=>
-       springKeys.includes(key)?start+c.config+key.slice(p.config!.length):all))
+     return plugin.replace(launch,args=>args.replace(/(\$\{)([^{}:\s]+)(?=[:}])/g,(all,start,key:string)=>{
+       if(!springKeys.includes(key))return all
+       const renamed=c.config+key.slice(p.config!.length)
+       if(mavenKeys.has(renamed))throw Error('Spring 启动参数与 Maven 属性冲突 '+renamed+'，请选择其他配置前缀')
+       return start+renamed
+     }))
    })
  }
  }else text=text.replace(pattern,t=>tokens.get(t)||t)

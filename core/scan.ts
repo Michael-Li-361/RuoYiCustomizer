@@ -17,7 +17,7 @@ export interface Project{
  side:Side; name:string; version:string; title:string; count:number; bytes:number;
  vue?:string; java?:string; boot?:string; group?:string; pkg?:string; modules:string[]
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
- mainProperties?:string[]; springLaunchKeys?:string[]
+ mainProperties?:string[]; springLaunchKeys?:string[]; mavenLaunchKeys?:string[]
 }
 export interface Source{info:Project;files:Files}
 // 注释、字符串和字符常量已移除。按括号层级跳过带参数或嵌套的 Java 注解。
@@ -133,11 +133,17 @@ export function identify(files:Files,side:Side):Project{
  const doc=yaml(decode(required(admin+'/src/main/resources/application.yml')).text)
  if(!doc.has(config))throw Error('配置前缀与 application.yml 不一致')
  // Maven 优先解析自身属性。仅将 YAML 已声明且不与 Maven 属性冲突的占位符视为 Spring 配置。
+ const mavenLaunchKeys=new Set(Object.keys(properties))
+ for(const model of [root,adminModel]){
+   for(const profile of [model.profiles?.profile].flat()){
+     for(const key of Object.keys(profile?.properties??{}))mavenLaunchKeys.add(key)
+   }
+ }
  const springLaunchKeys=new Set<string>()
  for(const [,key] of decode(adminPom).text.matchAll(/\$\{([^{}:\s]+)(?=[:}])/g)){
-   if(key.startsWith(config+'.')&&!Object.hasOwn(properties,key)&&doc.hasIn(key.split('.')))springLaunchKeys.add(key)
+   if(key.startsWith(config+'.')&&!mavenLaunchKeys.has(key)&&doc.hasIn(key.split('.')))springLaunchKeys.add(key)
  }
- return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],springLaunchKeys:[...springLaunchKeys],prefix:admin.replace(/-admin$/,'')}
+ return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],springLaunchKeys:[...springLaunchKeys],mavenLaunchKeys:[...mavenLaunchKeys],prefix:admin.replace(/-admin$/,'')}
 }
 
 // 先找根，再排除嵌套的另一端，避免整合工程重复复制。

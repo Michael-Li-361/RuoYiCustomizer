@@ -116,6 +116,33 @@ test('入口参数支持 Java 8 注解、嵌套注解和可变参数',()=>{
  }
 })
 
+test('Maven 启动参数保留 profile 属性并拒绝新前缀的同名属性',()=>withTemp(async dir=>{
+ const files=new Map(original)
+ const yamlPath='ruoyi-admin/src/main/resources/application.yml'
+ files.set(yamlPath,Buffer.from(files.get(yamlPath)!.toString().replace('  version:', '  profile: /spring-path\n  version:')))
+ const adminPath='ruoyi-admin/pom.xml'
+ const plugin='<plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId><configuration><arguments><argument>--logging.file.name=${ruoyi.profile}/app.log</argument></arguments></configuration></plugin></plugins>'
+ const admin=files.get(adminPath)!.toString().replace(/<mainClass>.*?<\/mainClass>/,plugin)
+ files.set(adminPath,Buffer.from(admin))
+ const setting={...base,project:'grid',front:false,merged:true,config:'grid'}
+ const profile=(key:string)=>'<profiles><profile><id>local</id><activation><activeByDefault>true</activeByDefault></activation><properties><'+key+'>/maven-path</'+key+'></properties></profile></profiles>'
+ for(const path of ['pom.xml',adminPath]){
+   const declared=files.get(path)!
+   files.set(path,Buffer.from(declared.toString().replace('</project>',profile('ruoyi.profile')+'</project>')))
+   const input=path===adminPath?dir+'/admin.zip':dir+'/parent.zip'
+   await writeZip(input,files)
+   const result=await plan([input],dir,setting)
+   assert.ok(result.files.get(adminPath)!.toString().includes('${ruoyi.profile}/app.log'))
+   files.set(path,declared)
+ }
+ for(const [index,xml] of [profile('grid.profile'),'<properties><grid.profile>/maven-path</grid.profile></properties>'].entries()){
+   files.set(adminPath,Buffer.from(admin.replace('</project>',xml+'</project>')))
+   const input=dir+'/conflict-'+index+'.zip'
+   await writeZip(input,files)
+   await assert.rejects(plan([input],dir,setting),/Maven 属性冲突 grid\.profile/)
+ }
+}))
+
 test('按原始编码回写文本并保留 YAML 注释',()=>{
  const original=iconv.encode('# 中文说明\r\nserver:\r\n  port: 8080 # 端口\r\n','gb18030')
  const input=decode(original)
