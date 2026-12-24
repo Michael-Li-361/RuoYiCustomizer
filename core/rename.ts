@@ -1,0 +1,86 @@
+import type {Config} from './config'
+import type {Project} from './scan'
+import {safePart} from './files'
+
+const reserved=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null _'.split(' '))
+export function javaName(name:string){
+ if(!/^[A-Za-z_]\w*$/.test(name)||reserved.has(name))throw Error('Java 标识符非法或为保留字 '+name)
+ return name
+}
+function coordinate(name:string){
+ if(!/^[\w-]+(?:\.[\w-]+)*$/.test(name))throw Error('Maven 坐标不合法 '+name)
+ return safePart(name)
+}
+function unique(names:string[]){
+ if(new Set(names.map(n=>n.toLowerCase())).size!==names.length)throw Error('模块名或类名重复，含大小写冲突')
+}
+export function naming(p:Project,c:Config){
+ const pkg=c.pkg||p.pkg!,group=coordinate(c.group||p.group!),artifact=coordinate(c.artifact||p.name)
+ pkg.split('.').forEach(javaName)
+ const modules=new Map(p.modules.map(name=>[name,coordinate(c.modules[name]||(c.prefix&&name.startsWith(p.prefix!+'-')?c.prefix+name.slice(p.prefix!.length):name))]))
+ unique([artifact,...modules.values()])
+ const brand=p.application!.slice(0,-11)
+ const classes=new Map(p.classes.map(name=>{
+ const custom=name===p.application?c.application:name===brand+'ServletInitializer'?c.servlet:''
+ return [name,javaName(custom||(c.brand?c.brand+name.slice(brand.length):name))]
+ }))
+ unique([...classes.values()])
+ const config=c.config||p.config!
+ if(!/^[a-z][a-z0-9-]*$/.test(config))throw Error('配置前缀需为小写英文开头，可含数字及短横线')
+ return {pkg,group,artifact,modules,classes,config,jar:coordinate(c.jar||modules.get(p.admin!)!)}
+}
+export type Names=ReturnType<typeof naming>
+const quote=(s:string)=>s.replace(/[.*+?^$()|[\]\\]/g,'\\$&')
+export function move(file:string,p:Project,n:Names){
+ const parts=file.split('/')
+ parts[0]=n.modules.get(parts[0])||parts[0]
+ const last=parts.pop()!
+ const stem=last.slice(0,-5)
+ parts.push(last.endsWith('.java')&&n.classes.has(stem)?n.classes.get(stem)+'.java':last)
+ return parts.join('/').replace('/java/'+p.pkg!.replaceAll('.','/')+'/','/java/'+n.pkg.replaceAll('.','/')+'/')
+}
+
+// 每个 dependency/parent 独立判定归属。保护非本项目的坐标，即使 artifactId 同名。
+export function maven(text:string,file:string,p:Project,n:Names,c:Config){
+ const ids=new Map(n.modules).set(p.name,n.artifact)
+ const version=c.version||p.version
+ const property=p.name+'.version'
+ const mapped=n.artifact+'.version'
+ let result=text.replace(/<(dependency|parent|plugin)>[\s\S]*?<\/\1>|<artifactId>[^<]*<\/artifactId>|<groupId>[^<]*<\/groupId>|<version>[^<]*<\/version>|<module>[^<]*<\/module>|<name>[^<]*<\/name>/g,block=>{
+ const nested=/^<(dependency|parent|plugin)>/.test(block)
+ if(nested&&(!block.includes('<groupId>'+p.group+'</groupId>')||!ids.has(block.match(/<artifactId>(.*?)<\/artifactId>/)?.[1]||'')))return block
+ return block.replace(/<(artifactId|groupId|version|module|name)>([^<]*)<\/\1>/g,(all,key,value)=>{
+ let next=value
+ if(key==='version'&&value===p.version)next=version
+ if(key==='groupId'&&value===p.group)next=n.group
+ if(['artifactId','module','name'].includes(key))next=ids.get(value)||value
+ return '<'+key+'>'+next+'</'+key+'>'
+ })
+ })
+ result=result.replaceAll('$'+'{'+property+'}','$'+'{'+mapped+'}').replace('<'+property+'>'+p.version+'</'+property+'>','<'+mapped+'>'+version+'</'+mapped+'>')
+ if(file.startsWith(p.admin!+'/')&&c.jar)result=result.replace(/<finalName>.*?<\/finalName>/,'<finalName>'+n.jar+'</finalName>').replace(/<warName>.*?<\/warName>/,'<warName>'+n.jar+'</warName>')
+ return result
+}
+
+export function references(file:string,text:string,p:Project,n:Names,c:Config){
+ if(file.endsWith('pom.xml'))text=maven(text,file,p,n,c)
+ if(/\.(bat|sh|cmd)$/.test(file)){
+ const admin=quote(p.admin!)
+ return text.replace(new RegExp('\\b'+admin+'(?=\\.jar\\b|[/\\\\])','g'),(v,i)=>text.startsWith('.jar',i+v.length)?n.jar:n.modules.get(p.admin!)!)
+ }
+ if(!/\.(java|xml|properties|yml|yaml|vm|txt)$/.test(file))return text
+ // 包、类、路径采用单次映射，避免新标识符含旧标识符时二次替换。
+ const tokens=new Map(n.classes)
+ for(const sep of ['.','/','\\'])tokens.set(p.pkg!.replaceAll('.',sep),n.pkg.replaceAll('.',sep))
+ const pattern=new RegExp('https?://[^\\s"<>]+|(?<![\\w.])(?:'+[...tokens.keys()].map(quote).join('|')+')(?!\\w)','g')
+ if(file.endsWith('pom.xml')){
+ text=text.replace(/<mainClass>.*?<\/mainClass>/g,v=>v.replace(pattern,t=>tokens.get(t)||t))
+ }else text=text.replace(pattern,t=>tokens.get(t)||t)
+ text=text.replace(/\b\w+(?=\.class\b)|(?<=\.)\w+\b/g,v=>n.classes.get(v)||v)
+ if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
+ if(c.config){
+ const prefix=quote(p.config!)
+ text=text.replace(new RegExp('(@ConfigurationProperties\\(\\s*(?:prefix\\s*=\\s*)?"|\\$\\{|getProperty\\("|^|^\\s*)'+prefix+'(?=\\.|"|:)','gm'),(_,start)=>start+c.config)
+ }
+ return text
+}
