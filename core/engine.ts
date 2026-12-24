@@ -1,3 +1,5 @@
+import {inspect} from './validate'
+import {verify,config} from './templates'
 import {themeCss} from './theme'
 import {menuScripts} from './menus'
 import {layout} from './frontend'
@@ -31,6 +33,9 @@ export function destination(inputs:string[],output:string,c:Config){
  return dir
 }
 export async function plan(inputs:string[],output:string,c:Config,progress:Progress=()=>{},stamp=new Date().toISOString().replace(/[^0-9]/g,'').slice(0,14)){
+ c=config(c)
+ verify(c)
+ const warnings:string[]=[],residual:string[]=[],encodings:string[]=[]
  progress(2,'检查项目结构')
  const dir=destination(inputs,output,c)
  progress(8,'读取源码快照')
@@ -46,6 +51,7 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  if(!c[side])continue
  const src=sources[side]
  if(!src)throw Error('缺少'+(side==='front'?'前端':'后端')+'工程，请检查导入范围')
+ const subset:Files=new Map()
  const p=src.info
  const n=side==='back'?naming(p,c):null
  progress(n?20:50,n?'分析工程引用、迁移 Java 包及 Maven 模块':'生成前端配置及页面')
@@ -53,7 +59,7 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  safePath(file)
  const target=roots[side]+file,key=target.normalize().toLowerCase()
  if(paths.has(key))throw Error('重复输出路径 '+target)
- paths.add(key);files.set(target,data)
+ subset.set(file,data);paths.add(key);files.set(target,data)
  hash.update(target).update(data)
  if(from===file&&before?.equals(data))return
  let diff=''
@@ -83,10 +89,15 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  }
  for(const [file,data] of images)add(file,data)
  if(!n&&c.theme)add('src/assets/styles/customizer.css',Buffer.from(themeCss(c)),'',undefined,'统一 Element UI 主题')
+ progress(n?44:74,'执行完整性检查')
+ const check=inspect(subset,side,p.pkg,c)
+ warnings.push(...check.warnings)
+ residual.push(...check.residual)
+ encodings.push(JSON.stringify(check.encodings))
  }
  
  progress(78,'检查旧名称和生成清单')
- return {files,dir,roots,changes,folders:[...folders],digest:hash.digest('hex')}
+ return {files,dir,roots,encodings,warnings,residual,changes,folders:[...folders],digest:hash.digest('hex')}
 }
 export type Plan=Awaited<ReturnType<typeof plan>>
 // 临时目录与目标同卷。仅清理本次创建的临时资源，发布前再次检测已有目录。

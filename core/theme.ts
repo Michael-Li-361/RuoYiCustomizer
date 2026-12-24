@@ -83,5 +83,5 @@ export function themeCss(t:Config,preview=false){
  .el-dialog__footer{background:${t.dialogFoot}}
  ${[['plus',t.create],['edit',t.edit],['delete',t.remove],['download',t.exportBtn]].map(([name,color])=>'.el-button.is-plain .el-icon-'+name+',.el-button.is-plain .el-icon-'+name+'+span{color:'+color+'}').join('\n')}
  `
- return css.replace(/([;}])/g,(ch,i)=>ch===';'||css[i-1]!==';'?' !important'+ch:ch).replace(/ !important !important/g,' !important')
+ return css.replace(/;(?!base64,)|}/g,ch=>" !important"+ch)
 }

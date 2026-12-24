@@ -2,7 +2,7 @@ import {isScalar} from 'yaml'
 import {yaml} from './scan'
 import {Config} from './config'
 
-export const escapeHtml=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+import {escapeHtml} from './text'
 
 // 用 YAML 节点的原始位置做补丁，避免序列化整个文档时丢失注释、缩进和空值。
 export function patchYaml(text:string,fields:Record<string,string|number>){

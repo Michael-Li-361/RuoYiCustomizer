@@ -1,5 +1,5 @@
 import type {Config} from './config'
-import {escapeHtml} from './backend'
+import {escapeHtml} from './text'
 export const html=(s:string)=>escapeHtml(s).replaceAll('{','&#123;').replaceAll('}','&#125;')
 export const loginNames=['若依经典','简约商务','左右分栏','深蓝科技','电力行业','政务管理']
 export const fonts=['微软雅黑','宋体','黑体','Arial','Georgia','sans-serif']
