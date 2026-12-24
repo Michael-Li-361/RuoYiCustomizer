@@ -19,14 +19,34 @@ export interface Project{
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
 }
 export interface Source{info:Project;files:Files}
+// 注释、字符串和字符常量已移除。按括号层级跳过带参数或嵌套的 Java 注解。
+function withoutAnnotations(code:string){
+ const annotation=/@\s*[\w$]+(?:\s*\.\s*[\w$]+)*\s*/g
+ let start=0, result=''
+ for(let match=annotation.exec(code);match;match=annotation.exec(code)){
+   result+=code.slice(start,match.index)+' '
+   let end=annotation.lastIndex
+   if(code[end]==='('){
+     let depth=1
+     for(end++;end<code.length&&depth;end++){
+       if(code[end]==='(')depth++
+       if(code[end]===')')depth--
+     }
+     annotation.lastIndex=end
+   }
+   start=end
+ }
+ return result+code.slice(start)
+}
+
 function isBootEntry(data:Buffer){
  if(!data.includes('SpringBootApplication'))return false
  // 同时跳过 Java 8 字面量和注释，避免引号内的 // 吞掉后续注解。
  const code=decode(data).text.replace(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,' ')
  if(!/@\s*(?:org\.springframework\.boot\.autoconfigure\.)?SpringBootApplication\b/.test(code))return false
  // 其他配置类也可能使用 SpringBootApplication，只有可执行的 main 方法才是候选入口。
- const main=/\b((?:(?:public|static|final|synchronized|strictfp)\s+)+)void\s+main\s*\(\s*(?:final\s+)?(?:java\.lang\.)?String\s*(?:(?:\[\s*\]|\.\.\.)\s*[\w$]+|[\w$]+\s*\[\s*\])\s*\)/g
- for(const [,modifiers] of code.matchAll(main)){
+ const main=/\b((?:(?:public|static|final|synchronized|strictfp)\s+)+)void\s+main\s*\(\s*(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String\s*(?:(?:\[\s*\]|\.\.\.)\s*[\p{ID_Continue}$]+|[\p{ID_Continue}$]+\s*\[\s*\])\s*\)/gu
+ for(const [,modifiers] of withoutAnnotations(code).matchAll(main)){
    if(modifiers.includes('public')&&modifiers.includes('static'))return true
  }
  return false

@@ -70,6 +70,14 @@ test('按 Java 注解识别入口，跳过注释与字符串中的同名标识',
  assert.equal(identify(files,'back').application,'Launcher')
 })
 
+test('入口参数支持 Java 8 注解、嵌套注解和可变参数',()=>{
+ const files=new Map(original)
+ for(const argument of ['@NotNull String[] args','final @javax.validation.Valid String... args','@Rule(value=@Inner()) String @Marker [] 参数']){
+   files.set(appPath,Buffer.from(original.get(appPath)!.toString().replace('String[] args',argument)))
+   assert.equal(identify(files,'back').application,'RuoYiApplication')
+ }
+})
+
 test('按原始编码回写文本并保留 YAML 注释',()=>{
  const original=iconv.encode('# 中文说明\r\nserver:\r\n  port: 8080 # 端口\r\n','gb18030')
  const input=decode(original)
