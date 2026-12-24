@@ -94,7 +94,8 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
    open+replaceEntry(value)+close)
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
- if(c.config){
+ // POM 占位符引用 Maven 属性，不能随 Spring 配置前缀一起改名。
+ if(c.config&&!file.endsWith('pom.xml')){
  const prefix=quote(p.config!)
  text=text.replace(new RegExp('(@ConfigurationProperties\\(\\s*(?:prefix\\s*=\\s*)?"|\\$\\{|getProperty\\("|^|^\\s*)'+prefix+'(?=\\.|"|:)','gm'),(_,start)=>start+c.config)
  }
