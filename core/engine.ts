@@ -1,3 +1,6 @@
+import {frontend} from './frontend'
+import {backend} from './backend'
+import {resources} from './images'
 import fs from 'node:fs'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
@@ -57,18 +60,27 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  }
  changes.push({from:from&&roots[side]+from,to:target,diff,reason})
  }
+ const images=n?new Map<string,Buffer>():await resources(c)
  for(const [file,before] of src.files){
  try{
  const next=n?move(file,p,n):file
  let data=before
  if(n&&/\.(java|xml|properties|ya?ml|vm|txt|bat|sh|cmd)$/.test(file)){
  const source=decode(before)
- data=source.encode(references(file,source.text,p,n,c))
+ data=source.encode(backend(file,references(file,source.text,p,n,c),c,n.config))
+ }else if(!n&&images.has(file)){
+ data=images.get(file)!
+ images.delete(file)
+ }else if(!n&&/^(package.json|vue.config.js|\.env\..*|src\/.*\.(js|vue|scss))$/.test(file)){
+ const source=decode(before)
+ data=source.encode(frontend(file,source.text,c))
  }
  add(next,data,file,before,n?'包路径、工程引用或后端配置':'页面与系统配置')
  }catch(e){throw Error(file+' · '+String(e))}
  }
+ for(const [file,data] of images)add(file,data)
  }
+ 
  progress(78,'检查旧名称和生成清单')
  return {files,dir,roots,changes,folders:[...folders],digest:hash.digest('hex')}
 }
