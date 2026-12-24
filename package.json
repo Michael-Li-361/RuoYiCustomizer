@@ -1,0 +1,22 @@
+{
+  "name":"ruoyi-customizer","version":"1.0.0","private":true,"description":"若依框架定制工具","author":"RuoYiCustomizer","main":"out/main.cjs",
+  "scripts":{
+    "desktop":"esbuild desktop/main.ts desktop/preload.ts desktop/job.ts --bundle --platform=node --external:electron --packages=external --outdir=out --out-extension:.js=.cjs",
+    "dev":"npm run build && electron .",
+    "build":"npm run desktop && vite build",
+    "test":"tsx --test tests/*.test.ts",
+    "typecheck":"vue-tsc --noEmit",
+    "dist:win":"npm run build && electron-builder --win portable --x64"
+  },
+  "build":{
+    "appId":"cn.ruoyi.customizer","productName":"若依框架定制工具","directories":{"output":"release"},
+    "files":["out/**","dist/**","assets/**"],"win":{"icon":"assets/logo.ico","target":"portable","artifactName":"若依框架定制工具.exe"},
+    "portable":{"requestExecutionLevel":"user"},"compression":"normal","npmRebuild":false
+  },
+  "dependencies":{
+    "yauzl":"3.2.1","yazl":"3.3.1","yaml":"2.8.3","fast-xml-parser":"5.5.10","iconv-lite":"0.7.2","diff":"8.0.3","jimp":"1.6.0","zod":"3.25.76"
+  },
+  "devDependencies":{
+    "@types/node":"22.15.30","@types/yauzl":"2.10.3","@types/yazl":"3.3.0","vue":"3.5.22","@vitejs/plugin-vue":"5.2.4","vite":"6.4.2","lucide-vue-next":"0.544.0","element-plus":"2.11.5","typescript":"5.9.3","vue-tsc":"3.1.1","tsx":"4.20.6","esbuild":"0.25.12","electron":"39.8.4","electron-builder":"26.0.12","prettier":"3.6.2"
+  }
+}
