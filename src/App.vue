@@ -73,6 +73,7 @@ onMounted(async()=>{
  current=saved=JSON.stringify(c.value)
  await refresh()
  ready.value=true
+ if(state.notice)ElMessage.warning({message:state.notice,duration:8000,showClose:true})
 })
 async function operation(fn:()=>Promise<void>){
  if(busy.value)return
@@ -123,9 +124,9 @@ function reset(i=-1){
 async function save(as=false,copy=false){
  const reply=await ElMessageBox.prompt('填写本地模板名称','保存配置',{inputValue:copy?name.value+' 副本':as?'':name.value,inputPlaceholder:'例如 电力行业',confirmButtonText:'保存',cancelButtonText:'取消',inputPattern:/\S+/,inputErrorMessage:'请输入名称'})
  const value=reply.value.trim()
- if(templates.value.includes(value)&&!await confirm('覆盖已有模板 '+value+'？'))return
- await template('save',value,c.value)
- prefs.value.last=name.value=value
+ const stored=await template('save',value,c.value)
+ if(!stored)return
+ prefs.value.last=name.value=stored
  saved=JSON.stringify(c.value)
  await refresh();await persist();message('模板已保存')
 }

@@ -7,9 +7,9 @@ import {promisify} from 'node:util'
 import {pathToFileURL} from 'node:url'
 import {z} from 'zod'
 import {base,Config} from '../core/config'
-import {config} from '../core/templates'
+import {config,restoreDraft} from '../core/templates'
 import {mask,Plan} from '../core/engine'
-import {local,log,logs,read,select,store,templates} from './storage'
+import {exportFile,local,log,logs,read,select,store,templates} from './storage'
 
 const page=path.join(__dirname,'../dist/index.html')
 let win:BrowserWindow,inputs:string[]=[],output='',dirty=false
@@ -70,12 +70,16 @@ async function compile(front:boolean){
 }
 async function handle(action:string,data:any){
  if(action==='cancel'){if(active)Atomics.store(active,0,1);return}
- if(action==='state')return {inputs,output,recent:recent(),prefs:read('prefs.json',{dark:false,collapsed:false,last:''}),settings:config(read('last.json',read('default.json',base)))}
+ if(action==='state')return {
+   inputs,output,recent:recent(),
+   prefs:read('prefs.json',{dark:false,collapsed:false,last:''}),
+   ...restoreDraft(read('last.json',read('default.json',base)))
+ }
  if(action==='persist'){
  store('prefs.json',controls.parse(data.prefs));store('last.json',config(data.settings));dirty=Boolean(data.dirty);return
  }
  if(action==='dirty'){dirty=Boolean(data);return}
- if(action==='template')return templates(data.action,data.name,data.settings)
+ if(action==='template')return templates(data.action,data.name,data.settings,inputs)
  if(action==='logs')return logs()
  if(action==='copy'){clipboard.writeText(z.string().max(10000000).parse(data));return}
  if(action==='clearLogs'){
@@ -84,7 +88,7 @@ async function handle(action:string,data:any){
  }
  if(action==='exportLogs'){
  const result=await dialog.showSaveDialog(win,{defaultPath:'操作日志.txt',filters:[{name:'日志',extensions:['txt']}]})
- if(result.filePath)fs.writeFileSync(result.filePath,logs(),{flag:'wx'})
+ if(result.filePath)await exportFile(result.filePath,inputs,temp=>fs.writeFileSync(temp,logs(),{flag:'wx'}))
  return
  }
  if(action==='open'||action==='report'){

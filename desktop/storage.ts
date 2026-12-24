@@ -32,19 +32,28 @@ function templateFile(name:string){
  if(typeof name!=='string'||!name.trim()||name.length>80)throw Error('模板名称无效')
  return 'templates/'+safePart(name)+'.json'
 }
-export async function templates(action:string,name:string,raw:unknown){
+export async function templates(action:string,name:string,raw:unknown,inputs:string[]){
  fs.mkdirSync(local('templates'),{recursive:true})
  switch(action){
  case 'list':return fs.readdirSync(local('templates')).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5))
- case 'save':store(templateFile(name),JSON.parse(encodeTemplate(config(raw))));return true
+ case 'save':{
+ const file=templateFile(name)
+ const stored=fs.readdirSync(local('templates')).find(item=>item.normalize().toLowerCase()===path.basename(file).normalize().toLowerCase())
+ if(stored){
+ const response=await dialog.showMessageBox({type:'question',message:'覆盖模板 '+stored.slice(0,-5)+'？',buttons:['取消','覆盖'],defaultId:0,cancelId:0})
+ if(response.response!==1)return
+ }
+ store(stored?'templates/'+stored:file,JSON.parse(encodeTemplate(config(raw))))
+ return stored?stored.slice(0,-5):name
+ }
  case 'load':return decodeTemplate(fs.readFileSync(local(templateFile(name)),'utf8'))
  case 'delete':fs.unlinkSync(local(templateFile(name)));return true
  case 'default':store('default.json',config(raw));return true
  case 'import':{
  const [file]=await select(['json','zip'])
  if(!file)return
- if(fs.statSync(file).size>64*1024*1024)throw Error('模板超过 64 MB')
- const bytes=file.toLowerCase().endsWith('.zip')?(await readTree(file,64*1024*1024)).get('template.json'):fs.readFileSync(file)
+ if(fs.statSync(file).size>72*1024*1024)throw Error('模板超过 72 MB')
+ const bytes=file.toLowerCase().endsWith('.zip')?(await readTree(file,72*1024*1024,72*1024*1024)).get('template.json'):fs.readFileSync(file)
  if(!bytes)throw Error('缺少 template.json')
  const value=decodeTemplate(bytes.toString())
  await resources(value)
@@ -55,9 +64,7 @@ export async function templates(action:string,name:string,raw:unknown){
  const result=await dialog.showSaveDialog({defaultPath:zip?'配置模板.zip':'配置模板.json',filters:[{name:'配置模板',extensions:[zip?'zip':'json']}]})
  if(result.canceled||!result.filePath)return
  const data=encodeTemplate(config(raw))
- if(zip)await writeZip(result.filePath,new Map([['template.json',Buffer.from(data)]]))
- else fs.writeFileSync(result.filePath,data,{flag:'wx'})
- return true
+ return exportFile(result.filePath,inputs,temp=>zip?writeZip(temp,new Map([['template.json',Buffer.from(data)]]),false):fs.writeFileSync(temp,data,{flag:'wx'}))
  }
  case 'image':{
  const [file]=await select(['jpg','jpeg','png','ico'])
@@ -70,4 +77,21 @@ export async function templates(action:string,name:string,raw:unknown){
  }
  }
  throw Error('不支持的模板操作')
+}
+
+// 保存对话框选定目标后，再检查源工程边界并以同卷临时文件发布。
+export async function exportFile(file:string,inputs:string[],write:(temp:string)=>void|Promise<void>){
+ const parent=fs.realpathSync(path.dirname(file)),target=path.join(parent,safePart(path.basename(file)))
+ for(const input of inputs){
+ const rel=path.relative(fs.realpathSync(input).toLowerCase(),target.toLowerCase())
+ if(!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep))throw Error('导出目标不能位于输入项目')
+ }
+ const stat=fs.lstatSync(target,{throwIfNoEntry:false})
+ if(stat&&!stat.isFile())throw Error('请选择普通文件')
+ if(stat&&(await dialog.showMessageBox({message:'覆盖 '+path.basename(target)+'？',buttons:['取消','覆盖'],defaultId:0,cancelId:0})).response!==1)return
+ const dir=fs.mkdtempSync(path.join(parent,'.customizer-export-'))
+ const temp=path.join(dir,'data')
+ try{await write(temp);fs.renameSync(temp,target)}
+ finally{fs.rmSync(dir,{recursive:true,force:true})}
+ return true
 }

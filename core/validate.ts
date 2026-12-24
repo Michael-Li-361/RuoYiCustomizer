@@ -42,7 +42,9 @@ export function inspect(files:Files,side:Side,old='',expected?:Config){
  if(/:has\(|backdrop-filter:|\bgap:/.test(text))warnings.push('Chrome 79 需检查样式降级 '+file)
  }
  if(old&&old!==p.pkg&&text.includes(old)&&!p.pkg?.startsWith(old+'.')&&/\.(java|xml|vm|yml)$/.test(file)){
- if(text.split('\n').some(line=>line.includes(old)&&!line.trim().startsWith('*')&&!line.includes('://')&&line.replaceAll(p.pkg!,'').includes(old)))throw Error('存在旧包引用 '+old)
+ // Maven 的 groupId 和 Java 根包可以分别保留或修改。
+ const javaReferences=file.endsWith('pom.xml')?text.replace(/<groupId>[^<]*<\/groupId>/g,''):text
+ if(javaReferences.split('\n').some(line=>line.includes(old)&&!line.trim().startsWith('*')&&!line.includes('://')&&line.replaceAll(p.pkg!,'').includes(old)))throw Error('存在旧包引用 '+old)
  }
  if(/\bruoyi\b|若依/i.test(text)){
  const category=/LICENSE|\.md$/.test(file)?'许可证或历史说明':/https?:\/\/[^\s]*ruoyi/i.test(text)?'含外部链接':/\.sql$/.test(file)?'需确认的业务内容':'保留配置、组件标识或注释，需复核'

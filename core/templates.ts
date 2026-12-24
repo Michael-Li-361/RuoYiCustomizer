@@ -29,6 +29,7 @@ export function config(raw:unknown):Config{
  }
  if(typeof v==='number'&&(!Number.isInteger(v)||v<0||v>4096))throw Error('尺寸无效 '+k)
  if(typeof v==='string'){
+ if(v.includes("{{"))throw Error("配置文字不能包含 Vue 插值起始符 "+k)
  if(choices[k]&&!choices[k]!.includes(v))throw Error('选项无效 '+k)
  if(String(def).startsWith('#')&&!/^#[0-9a-f]{6}$/i.test(v))throw Error('颜色无效 '+k)
  if(imageKeys.some(i=>i===k)){
@@ -39,6 +40,28 @@ export function config(raw:unknown):Config{
  }
  return obj
 }
+// 兼容旧版本在本地保存的双大括号文字。导入外部模板仍严格校验。
+export function restoreDraft(raw:unknown){
+ const updated:string[]=[]
+ if(raw && typeof raw==='object' && !Array.isArray(raw)){
+   const draft={...raw} as Record<string,unknown>
+   for(const [key,value] of Object.entries(draft)){
+     if(typeof value==='string' && value.includes('{{')){
+       draft[key]=value.replaceAll('{{','｛｛')
+       updated.push(key)
+     }
+   }
+   try{
+     const settings=config(draft)
+     const notice=updated.length?'旧草稿中的双左大括号已转为全角，请核对 '+updated.join('、'):''
+     return {settings,notice}
+   }catch{
+     // 本地草稿可能来自更早版本。让编辑器继续启动，并提示恢复方式。
+   }
+ }
+ return {settings:config(base),notice:'本地草稿与当前版本不兼容，已加载初始配置。可从配置模板重新载入。'}
+}
+
 export function verify(c:Config){
  const checks:[string,RegExp,string][]=[
  [c.uiName,/^[a-z0-9][a-z0-9._-]*$/,'前端名称使用小写字母、数字、中划线'],

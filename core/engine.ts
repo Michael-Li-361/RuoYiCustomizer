@@ -76,7 +76,8 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  let data=before
  if(n&&/\.(java|xml|properties|ya?ml|vm|txt|bat|sh|cmd)$/.test(file)){
  const source=decode(before)
- data=source.encode(backend(file,references(file,source.text,p,n,c),c,n.config))
+ const parentPom=file===p.admin+'/pom.xml'&&p.springLaunchKeys?.length?decode(src.files.get('pom.xml')!).text:undefined
+ data=source.encode(backend(file,references(file,source.text,p,n,c,parentPom),c,n.config))
  }else if(!n&&images.has(file)){
  data=images.get(file)!
  images.delete(file)
@@ -125,7 +126,7 @@ export async function publish(plan:Plan,c:Config,report:string,cancel=()=>false,
  }
  if(cancel())throw Error('已取消生成')
  if(fs.existsSync(dir))throw Error('输出目录已被占用')
- if(c.zip){fs.linkSync(archive,dir+'.zip');linked=true}
+ if(c.zip){fs.copyFileSync(archive,dir+'.zip',fs.constants.COPYFILE_EXCL);linked=true}
  fs.renameSync(temp,dir)
  }catch(error){if(linked)fs.unlinkSync(dir+'.zip');throw error}
  finally{fs.rmSync(stage,{recursive:true,force:true})}

@@ -17,8 +17,82 @@ export interface Project{
  side:Side; name:string; version:string; title:string; count:number; bytes:number;
  vue?:string; java?:string; boot?:string; group?:string; pkg?:string; modules:string[]
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
+ mainProperties?:string[]; springLaunchKeys?:string[]
 }
 export interface Source{info:Project;files:Files}
+// 注释、字符串和字符常量已移除。按括号层级跳过带参数或嵌套的 Java 注解。
+function withoutAnnotations(code:string){
+ const annotation=/@\s*[\w$]+(?:\s*\.\s*[\w$]+)*\s*/g
+ let start=0, result=''
+ for(let match=annotation.exec(code);match;match=annotation.exec(code)){
+   result+=code.slice(start,match.index)+' '
+   let end=annotation.lastIndex
+   if(code[end]==='('){
+     let depth=1
+     for(end++;end<code.length&&depth;end++){
+       if(code[end]==='(')depth++
+       if(code[end]===')')depth--
+     }
+     annotation.lastIndex=end
+   }
+   start=end
+ }
+ return result+code.slice(start)
+}
+
+function isBootEntry(data:Buffer){
+ if(!data.includes('SpringBootApplication'))return false
+ // 同时跳过 Java 8 字面量和注释，避免引号内的 // 吞掉后续注解。
+ const code=decode(data).text.replace(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,' ')
+ if(!/@\s*(?:org\.springframework\.boot\.autoconfigure\.)?SpringBootApplication\b/.test(code))return false
+ // 其他配置类也可能使用 SpringBootApplication，只有可执行的 main 方法才是候选入口。
+ const main=/\b((?:(?:public|static|final|synchronized|strictfp)\s+)+)void\s+main\s*\(\s*(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String\s*(?:(?:\[\s*\]|\.\.\.)\s*[\p{ID_Continue}$]+|[\p{ID_Continue}$]+\s*\[\s*\])\s*\)/gu
+ for(const [,modifiers] of withoutAnnotations(code).matchAll(main)){
+   if(modifiers.includes('public')&&modifiers.includes('static'))return true
+ }
+ return false
+}
+// 只展开项目 POM 声明的属性，限制替换次数与长度以处理循环引用。
+function resolveMainClass(value:unknown,properties:Record<string,unknown>,used:Set<string>){
+ if(typeof value!=='string')return
+ let name=value.trim()
+ for(let i=0;i<64&&name.length<=4096;i++){
+   const ref=/\$\{([^{}]+)\}/.exec(name)
+   if(!ref)return name
+   const replacement=properties[ref[1]]
+   if(typeof replacement!=='string'||replacement.length>4096)return
+   used.add(ref[1])
+   name=name.replace(ref[0],()=>replacement.trim())
+ }
+}
+
+// 打包执行项覆盖插件通用入口。存在多个不同的打包目标时保留歧义提示。
+function packagedMainClass(admin:ReturnType<typeof pom>,properties:Record<string,unknown>,used:Set<string>){
+ const plugins=admin.build?.plugins?.plugin
+ const bootPlugin=[plugins].flat().find(plugin=>plugin?.artifactId==='spring-boot-maven-plugin')
+ const fallback=resolveMainClass(bootPlugin?.configuration?.mainClass,properties,used)
+ const executions=[bootPlugin?.executions?.execution].flat()
+ const targets=new Set<string>()
+ for(const execution of executions){
+   if(![execution?.goals?.goal].flat().includes('repackage'))continue
+   const main=resolveMainClass(execution.configuration?.mainClass??fallback,properties,used)
+   if(!main)return
+   targets.add(main)
+ }
+ if(targets.size>1)return
+ return targets.size?[...targets][0]:fallback
+}
+
+export function mavenPropertyNames(...models:ReturnType<typeof pom>[]){
+ const names=new Set<string>()
+ for(const model of models){
+   for(const scope of [model,...[model?.profiles?.profile].flat()]){
+     for(const key of Object.keys(scope?.properties??{}))names.add(key)
+   }
+ }
+ return names
+}
+
 export function identify(files:Files,side:Side):Project{
  function required(file:string){
  const data=files.get(file)
@@ -44,18 +118,37 @@ export function identify(files:Files,side:Side):Project{
  if(child.artifactId!==mod||child.parent?.groupId!==root.groupId||child.parent.artifactId!==root.artifactId)throw Error('模块目录或父坐标不一致 '+mod)
  }
  const admin=modules.find(m=>files.has(m+'/src/main/resources/application.yml'))
- const entry=names.find(n=>n.startsWith(admin+'/src/main/java/')&&n.endsWith('Application.java')&&files.get(n)!.includes('@SpringBootApplication'))
- if(!entry||!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
+ if(!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
+ const javaRoot=admin+'/src/main/java/'
+ const adminPom=required(admin+'/pom.xml')
+ const adminModel=pom(adminPom)
+ const properties={...root.properties,...adminModel.properties}
+ const mainProperties=new Set<string>()
+ const selected=packagedMainClass(adminModel,properties,mainProperties)
+ let entries=names.filter(n=>n.startsWith(javaRoot)&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
+ if(entries.length>1&&selected){
+   const configured=javaRoot+selected.replaceAll('.','/')+'.java'
+   if(entries.includes(configured))entries=[configured]
+ }
+ if(entries.length>1)throw Error('检测到多个 Spring Boot 主启动类，请确认入口')
+ const entry=entries[0]
+ if(!entry)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
  const pkg=decode(required(entry)).text.match(/package\s+([\w.]+)\s*;/)?.[1]
  const application=entry.split('/').pop()!.slice(0,-5)
- const brand=application.slice(0,-11)
- const classes=names.filter(n=>n.endsWith('.java')).map(n=>n.split('/').pop()!.slice(0,-5)).filter(n=>n.startsWith(brand)&&brand)
+ const brand=application.endsWith('Application')?application.slice(0,-11):''
+ const classes=names.filter(n=>n.endsWith('.java')).map(n=>n.split('/').pop()!.slice(0,-5)).filter(n=>n===application||(brand&&n.startsWith(brand)))
  const configFile=names.find(n=>n.endsWith('Config.java')&&files.get(n)!.includes('@ConfigurationProperties')&&files.get(n)!.includes('captchaType'))
  const config=configFile&&decode(required(configFile)).text.match(/@ConfigurationProperties\(\s*(?:prefix\s*=\s*)?"([^"]+)"/)?.[1]
  if(!config||!pkg||!root.groupId||!root.artifactId)throw Error('无法定位若依配置类、根包或 Maven 坐标')
  const doc=yaml(decode(required(admin+'/src/main/resources/application.yml')).text)
  if(!doc.has(config))throw Error('配置前缀与 application.yml 不一致')
- return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,prefix:admin.replace(/-admin$/,'')}
+ // Maven 优先解析自身属性。仅将 YAML 已声明且不与 Maven 属性冲突的占位符视为 Spring 配置。
+ const mavenLaunchKeys=mavenPropertyNames(root,adminModel)
+ const springLaunchKeys=new Set<string>()
+ for(const [,key] of decode(adminPom).text.matchAll(/\$\{([^{}:\s]+)(?=[:}])/g)){
+   if(key.startsWith(config+'.')&&!mavenLaunchKeys.has(key)&&doc.hasIn(key.split('.')))springLaunchKeys.add(key)
+ }
+ return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],springLaunchKeys:[...springLaunchKeys],prefix:admin.replace(/-admin$/,'')}
 }
 
 // 先找根，再排除嵌套的另一端，避免整合工程重复复制。
