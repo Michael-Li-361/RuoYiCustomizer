@@ -51,6 +51,23 @@ function isBootEntry(data:Buffer){
  }
  return false
 }
+// 打包执行项覆盖插件通用入口。存在多个不同的打包目标时保留歧义提示。
+function packagedMainClass(adminPom:Buffer){
+ const plugins=pom(adminPom).build?.plugins?.plugin
+ const bootPlugin=[plugins].flat().find(plugin=>plugin?.artifactId==='spring-boot-maven-plugin')
+ const fallback=bootPlugin?.configuration?.mainClass
+ const executions=[bootPlugin?.executions?.execution].flat()
+ const targets=new Set<string>()
+ for(const execution of executions){
+   if(![execution?.goals?.goal].flat().includes('repackage'))continue
+   const main=execution.configuration?.mainClass??fallback
+   if(typeof main!=='string'||!main.trim())return
+   targets.add(main.trim())
+ }
+ if(targets.size>1)return
+ return targets.size?[...targets][0]:fallback
+}
+
 export function identify(files:Files,side:Side):Project{
  function required(file:string){
  const data=files.get(file)
@@ -79,9 +96,7 @@ export function identify(files:Files,side:Side):Project{
  const javaRoot=admin+'/src/main/java/'
  let entries=names.filter(n=>n.startsWith(javaRoot)&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
  if(entries.length>1){
-   const plugins=pom(required(admin+'/pom.xml')).build?.plugins?.plugin
-   const bootPlugin=[plugins].flat().find(plugin=>plugin?.artifactId==='spring-boot-maven-plugin')
-   const selected=bootPlugin?.configuration?.mainClass
+   const selected=packagedMainClass(required(admin+'/pom.xml'))
    if(typeof selected==='string'){
      const configured=javaRoot+selected.trim().replaceAll('.','/')+'.java'
      if(entries.includes(configured))entries=[configured]

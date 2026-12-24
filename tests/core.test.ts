@@ -68,6 +68,13 @@ test('按 Java 注解识别入口，跳过注释与字符串中的同名标识',
  const plugin='<plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId><configuration><mainClass>com.ruoyi.Launcher</mainClass></configuration></plugin></plugins>'
  files.set('ruoyi-admin/pom.xml',Buffer.from(adminPom.replace('</build>',plugin+'</build>')))
  assert.equal(identify(files,'back').application,'Launcher')
+ const execution='<execution><goals><goal>repackage</goal></goals><configuration><mainClass>com.ruoyi.RuoYiApplication</mainClass></configuration></execution>'
+ const configured=plugin.replace('</plugin>','<executions>'+execution+'</executions></plugin>')
+ files.set('ruoyi-admin/pom.xml',Buffer.from(adminPom.replace('</build>',configured+'</build>')))
+ assert.equal(identify(files,'back').application,'RuoYiApplication')
+ const conflicting=configured.replace('</executions>',execution.replace('RuoYiApplication','Launcher')+'</executions>')
+ files.set('ruoyi-admin/pom.xml',Buffer.from(adminPom.replace('</build>',conflicting+'</build>')))
+ assert.throws(()=>identify(files,'back'),/多个 Spring Boot/)
 })
 
 test('入口参数支持 Java 8 注解、嵌套注解和可变参数',()=>{
