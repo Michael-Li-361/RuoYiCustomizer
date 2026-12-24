@@ -44,12 +44,12 @@ export function identify(files:Files,side:Side):Project{
  if(child.artifactId!==mod||child.parent?.groupId!==root.groupId||child.parent.artifactId!==root.artifactId)throw Error('模块目录或父坐标不一致 '+mod)
  }
  const admin=modules.find(m=>files.has(m+'/src/main/resources/application.yml'))
- const entry=names.find(n=>n.startsWith(admin+'/src/main/java/')&&n.endsWith('Application.java')&&files.get(n)!.includes('@SpringBootApplication'))
+ const entry=names.find(n=>n.startsWith(admin+'/src/main/java/')&&n.endsWith('.java')&&files.get(n)!.includes('@SpringBootApplication'))
  if(!entry||!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
  const pkg=decode(required(entry)).text.match(/package\s+([\w.]+)\s*;/)?.[1]
  const application=entry.split('/').pop()!.slice(0,-5)
- const brand=application.slice(0,-11)
- const classes=names.filter(n=>n.endsWith('.java')).map(n=>n.split('/').pop()!.slice(0,-5)).filter(n=>n.startsWith(brand)&&brand)
+ const brand=application.endsWith('Application')?application.slice(0,-11):''
+ const classes=names.filter(n=>n.endsWith('.java')).map(n=>n.split('/').pop()!.slice(0,-5)).filter(n=>n===application||(brand&&n.startsWith(brand)))
  const configFile=names.find(n=>n.endsWith('Config.java')&&files.get(n)!.includes('@ConfigurationProperties')&&files.get(n)!.includes('captchaType'))
  const config=configFile&&decode(required(configFile)).text.match(/@ConfigurationProperties\(\s*(?:prefix\s*=\s*)?"([^"]+)"/)?.[1]
  if(!config||!pkg||!root.groupId||!root.artifactId)throw Error('无法定位若依配置类、根包或 Maven 坐标')

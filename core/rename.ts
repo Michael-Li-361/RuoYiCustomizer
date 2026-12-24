@@ -19,7 +19,7 @@ export function naming(p:Project,c:Config){
  pkg.split('.').forEach(javaName)
  const modules=new Map(p.modules.map(name=>[name,coordinate(c.modules[name]||(c.prefix&&name.startsWith(p.prefix!+'-')?c.prefix+name.slice(p.prefix!.length):name))]))
  unique([artifact,...modules.values()])
- const brand=p.application!.slice(0,-11)
+ const brand=p.application!.endsWith('Application')?p.application!.slice(0,-11):p.application!
  const classes=new Map(p.classes.map(name=>{
  const custom=name===p.application?c.application:name===brand+'ServletInitializer'?c.servlet:''
  return [name,javaName(custom||(c.brand?c.brand+name.slice(brand.length):name))]
@@ -71,12 +71,15 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
  if(!/\.(java|xml|properties|yml|yaml|vm|txt)$/.test(file))return text
  // 包、类、路径采用单次映射，避免新标识符含旧标识符时二次替换。
  const tokens=new Map(n.classes)
- for(const sep of ['.','/','\\'])tokens.set(p.pkg!.replaceAll('.',sep),n.pkg.replaceAll('.',sep))
- const pattern=new RegExp('https?://[^\\s"<>]+|(?<![\\w.])(?:'+[...tokens.keys()].map(quote).join('|')+')(?!\\w)','g')
+ for(const sep of ['.','/','\\']){
+ const prev=p.pkg!.replaceAll('.',sep),next=n.pkg.replaceAll('.',sep)
+ for(const [from,to] of n.classes)tokens.set(prev+sep+from,next+sep+to)
+ tokens.set(prev,next)
+ }
+ const pattern=new RegExp('https?://[^\\s"<>]+|(?<![\\w])(?:'+[...tokens.keys()].sort((a,b)=>b.length-a.length).map(quote).join('|')+')(?!\\w)','g')
  if(file.endsWith('pom.xml')){
  text=text.replace(/<mainClass>.*?<\/mainClass>/g,v=>v.replace(pattern,t=>tokens.get(t)||t))
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
- text=text.replace(/\b\w+(?=\.class\b)|(?<=\.)\w+\b/g,v=>n.classes.get(v)||v)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
  if(c.config){
  const prefix=quote(p.config!)
