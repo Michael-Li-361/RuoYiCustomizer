@@ -125,7 +125,7 @@ export async function publish(plan:Plan,c:Config,report:string,cancel=()=>false,
  }
  if(cancel())throw Error('已取消生成')
  if(fs.existsSync(dir))throw Error('输出目录已被占用')
- if(c.zip){fs.linkSync(archive,dir+'.zip');linked=true}
+ if(c.zip){fs.copyFileSync(archive,dir+'.zip',fs.constants.COPYFILE_EXCL);linked=true}
  fs.renameSync(temp,dir)
  }catch(error){if(linked)fs.unlinkSync(dir+'.zip');throw error}
  finally{fs.rmSync(stage,{recursive:true,force:true})}
