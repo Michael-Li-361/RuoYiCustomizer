@@ -51,6 +51,18 @@ test('按内容识别无关文件名的 ZIP，并生成自定义启动类及 Mav
  await assert.rejects(plan([input],dir,settings),/目标已存在/)
 }))
 
+test('按 Java 注解识别入口，跳过注释与字符串中的同名标识',()=>{
+ const files=toFiles({
+   'ruoyi-admin/src/main/java/com/ruoyi/Notes.java':
+     'package com.ruoyi;\n/* @SpringBootApplication */\n// @SpringBootApplication\npublic class Notes { String info="@SpringBootApplication"; }'
+ })
+ for(const [name,data] of original)files.set(name,data)
+ assert.equal(identify(files,'back').application,'RuoYiApplication')
+ files.set('ruoyi-admin/src/main/java/com/ruoyi/Other.java',
+   Buffer.from('package com.ruoyi;\n@org.springframework.boot.autoconfigure.SpringBootApplication\npublic class Other {}'))
+ assert.throws(()=>identify(files,'back'),/多个 Spring Boot/)
+})
+
 test('按原始编码回写文本并保留 YAML 注释',()=>{
  const original=iconv.encode('# 中文说明\r\nserver:\r\n  port: 8080 # 端口\r\n','gb18030')
  const input=decode(original)

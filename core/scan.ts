@@ -19,6 +19,12 @@ export interface Project{
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
 }
 export interface Source{info:Project;files:Files}
+function isBootEntry(data:Buffer){
+ if(!data.includes('SpringBootApplication'))return false
+ // 同时跳过 Java 8 字面量和注释，避免引号内的 // 吞掉后续注解。
+ const code=decode(data).text.replace(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,' ')
+ return /@\s*(?:org\.springframework\.boot\.autoconfigure\.)?SpringBootApplication\b/.test(code)
+}
 export function identify(files:Files,side:Side):Project{
  function required(file:string){
  const data=files.get(file)
@@ -44,7 +50,9 @@ export function identify(files:Files,side:Side):Project{
  if(child.artifactId!==mod||child.parent?.groupId!==root.groupId||child.parent.artifactId!==root.artifactId)throw Error('模块目录或父坐标不一致 '+mod)
  }
  const admin=modules.find(m=>files.has(m+'/src/main/resources/application.yml'))
- const entry=names.find(n=>n.startsWith(admin+'/src/main/java/')&&n.endsWith('.java')&&files.get(n)!.includes('@SpringBootApplication'))
+ const entries=names.filter(n=>n.startsWith(admin+'/src/main/java/')&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
+ if(entries.length>1)throw Error('检测到多个 Spring Boot 主启动类，请确认入口')
+ const entry=entries[0]
  if(!entry||!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
  const pkg=decode(required(entry)).text.match(/package\s+([\w.]+)\s*;/)?.[1]
  const application=entry.split('/').pop()!.slice(0,-5)
