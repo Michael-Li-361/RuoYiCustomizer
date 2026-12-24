@@ -32,11 +32,11 @@ export function decode(data:Buffer){
 }
 
 // 不将 ZIP 条目直接写入磁盘。按实际读取字节数和声明值双重限流，并拒绝链接。
-export async function readTree(input:string,totalLimit=256*MB):Promise<Files>{
+export async function readTree(input:string,totalLimit=256*MB,fileLimit=32*MB):Promise<Files>{
  const files:Files=new Map(),names=new Set<string>()
  let count=0,size=0
  function accept(file:string,length:number){
- if(++count>30000||length>32*MB||(size+=length)>totalLimit)throw Error('超出导入限制（3 万项、单文件 32 MB 或总容量）')
+ if(++count>30000||length>fileLimit||(size+=length)>totalLimit)throw Error('超出导入限制（3 万项、单文件 或总容量）')
  const key=file.normalize().toLowerCase()
  if(names.has(key))throw Error('重名或大小写冲突 '+file)
  names.add(key)

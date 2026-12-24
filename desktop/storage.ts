@@ -52,8 +52,8 @@ export async function templates(action:string,name:string,raw:unknown){
  case 'import':{
  const [file]=await select(['json','zip'])
  if(!file)return
- if(fs.statSync(file).size>64*1024*1024)throw Error('模板超过 64 MB')
- const bytes=file.toLowerCase().endsWith('.zip')?(await readTree(file,64*1024*1024)).get('template.json'):fs.readFileSync(file)
+ if(fs.statSync(file).size>72*1024*1024)throw Error('模板超过 72 MB')
+ const bytes=file.toLowerCase().endsWith('.zip')?(await readTree(file,72*1024*1024,72*1024*1024)).get('template.json'):fs.readFileSync(file)
  if(!bytes)throw Error('缺少 template.json')
  const value=decodeTemplate(bytes.toString())
  await resources(value)
