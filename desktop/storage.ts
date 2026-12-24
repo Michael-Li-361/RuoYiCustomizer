@@ -36,7 +36,16 @@ export async function templates(action:string,name:string,raw:unknown){
  fs.mkdirSync(local('templates'),{recursive:true})
  switch(action){
  case 'list':return fs.readdirSync(local('templates')).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5))
- case 'save':store(templateFile(name),JSON.parse(encodeTemplate(config(raw))));return true
+ case 'save':{
+ const file=templateFile(name)
+ const stored=fs.readdirSync(local('templates')).find(item=>item.normalize().toLowerCase()===path.basename(file).normalize().toLowerCase())
+ if(stored){
+ const response=await dialog.showMessageBox({type:'question',message:'覆盖模板 '+stored.slice(0,-5)+'？',buttons:['取消','覆盖'],defaultId:0,cancelId:0})
+ if(response.response!==1)return
+ }
+ store(stored?'templates/'+stored:file,JSON.parse(encodeTemplate(config(raw))))
+ return stored?stored.slice(0,-5):name
+ }
  case 'load':return decodeTemplate(fs.readFileSync(local(templateFile(name)),'utf8'))
  case 'delete':fs.unlinkSync(local(templateFile(name)));return true
  case 'default':store('default.json',config(raw));return true
