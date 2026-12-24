@@ -67,20 +67,19 @@ export async function readTree(input:string,totalLimit=256*MB):Promise<Files>{
  if((entry.externalFileAttributes>>>16&0xf000)===0xa000||entry.isEncrypted()||entry.uncompressedSize>Math.max(MB,entry.compressedSize*250))throw Error('异常压缩比、加密或链接 '+file)
  if(!accept(file,entry.uncompressedSize)||file!==entry.fileName)return zip.readEntry()
  if(!entry.uncompressedSize){files.set(file,Buffer.alloc(0));return zip.readEntry()}
- zip.openReadStream(entry,async(err,stream)=>{
+ zip.openReadStream(entry,(err,stream)=>{
  if(err||!stream)return stop(err)
- try{
  const chunks:Buffer[]=[]
  let length=0
- for await(const chunk of stream){
- if((length+=chunk.length)>entry.uncompressedSize)throw Error('异常文件长度 '+file)
+ stream.on("error",stop).on("data",(chunk:Buffer)=>{
+ if((length+=chunk.length)>entry.uncompressedSize)return stop(Error('异常文件长度 '+file))
  chunks.push(chunk)
- }
+ }).on("end",()=>{
  const data=Buffer.concat(chunks)
- if(crc32(data)!==entry.crc32)throw Error('ZIP 校验失败 '+file)
+ if(crc32(data)!==entry.crc32)return stop(Error('ZIP 校验失败 '+file))
  files.set(file,data)
  zip.readEntry()
- }catch(e){stop(e)}
+ })
  })
  }catch(e){stop(e)}
  })
