@@ -10,7 +10,7 @@ import {decode,readTree,safePath,writeZip} from '../core/files'
 import {patchYaml} from '../core/backend'
 import {identify,pom,scan} from '../core/scan'
 import {maven,move,naming,references} from '../core/rename'
-import {config,decodeTemplate,encodeTemplate,preset} from '../core/templates'
+import {config,decodeTemplate,encodeTemplate,preset,restoreDraft} from '../core/templates'
 import {themeCss} from '../core/theme'
 import {resources} from '../core/images'
 
@@ -80,6 +80,17 @@ test('导入导出模板，生成独立主题，拒绝无效字段和图像',asy
  assert.ok(themeCss(settings).includes(settings.primary))
  assert.throws(()=>config({...settings,unexpected:true}),/不支持的字段/)
  await assert.rejects(resources({...settings,logo:'data:image/png;base64,AAAA'}))
+})
+
+test('旧草稿保留兼容字段，修正双大括号后可再次保存',()=>{
+ const draft={...base,project:'legacy',description:'示例 {{'}
+ const {settings,notice}=restoreDraft(draft)
+ assert.equal(settings.project,'legacy')
+ assert.equal(settings.description,'示例 ｛｛')
+ assert.match(notice,/description/)
+ assert.deepEqual(config(settings),settings)
+ assert.throws(()=>decodeTemplate(JSON.stringify({schema:1,settings:draft})),/插值/)
+ assert.equal(restoreDraft(null).settings.project,base.project)
 })
 
 test('模板 ZIP 在项目单文件上限之外可完成容量往返',()=>withTemp(async dir=>{

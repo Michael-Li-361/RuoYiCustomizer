@@ -73,6 +73,7 @@ onMounted(async()=>{
  current=saved=JSON.stringify(c.value)
  await refresh()
  ready.value=true
+ if(state.notice)ElMessage.warning({message:state.notice,duration:8000,showClose:true})
 })
 async function operation(fn:()=>Promise<void>){
  if(busy.value)return
