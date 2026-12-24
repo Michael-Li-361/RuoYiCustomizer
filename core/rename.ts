@@ -123,6 +123,7 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config,pa
  if(c.config&&c.config!==p.config&&springKeys?.length&&file===p.admin+'/pom.xml'){
    const parent=parentPom&&pom(Buffer.from(maven(parentPom,'pom.xml',p,n,c)))
    const managed=mavenPropertyNames(parent,pom(Buffer.from(text)))
+   for(const key of p.mavenOptionKeys??[])managed.add(key)
    text=springLaunchReferences(text,p.config!,c.config,springKeys,managed)
  }
  }else text=text.replace(pattern,t=>tokens.get(t)||t)

@@ -167,6 +167,16 @@ test('重命名 Maven 版本属性后，Spring 可使用腾出的前缀',()=>wit
  assert.equal(pom(result.files.get('pom.xml')!).properties['grid.version'],'3.9.3')
  assert.ok(result.files.get(adminPath)!.toString().includes('-Dtest.version=${ruoyi.version}'))
  await assert.rejects(plan([input],dir,{...setting,config:'grid'}),/Maven 属性冲突 grid\.version/)
+ files.set('.mvn/maven.config',Buffer.from('# -Dstock.version=ignored\n-Druoyi.version=override\n'))
+ const overridden=dir+'/version-override.zip'
+ await writeZip(overridden,files)
+ await assert.rejects(plan([overridden],dir,setting),/Maven 属性冲突 ruoyi\.version/)
+ files.set('.mvn/maven.config',Buffer.from('--define\nstock.version=override\n'))
+ const sourceOverride=dir+'/source-override.zip'
+ await writeZip(sourceOverride,files)
+ const keepsSource=await plan([sourceOverride],dir,setting)
+ assert.ok(keepsSource.files.get(adminPath)!.toString().includes('-Dtest.version=${stock.version}'))
+ assert.deepEqual(keepsSource.files.get('.mvn/maven.config'),files.get('.mvn/maven.config'))
 }))
 
 test('按原始编码回写文本并保留 YAML 注释',()=>{
