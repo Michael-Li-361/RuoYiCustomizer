@@ -67,6 +67,9 @@ test('迁移 Java 物理目录和 XML 引用，保留第三方 Maven 依赖',()=
  assert.match(references('Mapper.xml',mapper,input,names,settings),/namespace="com\.ruoyi\.sample\.service\.Service"/)
  const external='<dependency><groupId>org.external</groupId><artifactId>ruoyi-admin</artifactId><version>3.9.3</version></dependency>'
  assert.equal(maven(external,'pom.xml',input,names,settings),external)
+ const mainClass='<mainClass>\r\n  com.ruoyi.RuoYiApplication\r\n</mainClass>'
+ assert.equal(references('pom.xml',mainClass,input,names,settings),
+   '<mainClass>\r\n  com.ruoyi.sample.SampleApplication\r\n</mainClass>')
  assert.throws(()=>naming(input,{...settings,pkg:'com.class'}),/Java 标识符/)
  assert.throws(()=>naming(input,{...settings,artifact:'sample-admin'}),/重复/)
 })

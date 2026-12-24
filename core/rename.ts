@@ -80,7 +80,7 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
  }
  const pattern=new RegExp('https?://[^\\s"<>]+|(?<![\\w])(?:'+[...tokens.keys()].sort((a,b)=>b.length-a.length).map(quote).join('|')+')(?!\\w)','g')
  if(file.endsWith('pom.xml')){
- text=text.replace(/<mainClass>.*?<\/mainClass>/g,v=>v.replace(pattern,t=>tokens.get(t)||t))
+ text=text.replace(/<mainClass\s*>[^<]*<\/mainClass\s*>/g,v=>v.replace(pattern,t=>tokens.get(t)||t))
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
  if(c.config){
