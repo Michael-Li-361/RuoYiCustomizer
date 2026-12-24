@@ -29,6 +29,7 @@ export function config(raw:unknown):Config{
  }
  if(typeof v==='number'&&(!Number.isInteger(v)||v<0||v>4096))throw Error('尺寸无效 '+k)
  if(typeof v==='string'){
+ if(v.includes("{{"))throw Error("配置文字不能包含 Vue 插值起始符 "+k)
  if(choices[k]&&!choices[k]!.includes(v))throw Error('选项无效 '+k)
  if(String(def).startsWith('#')&&!/^#[0-9a-f]{6}$/i.test(v))throw Error('颜色无效 '+k)
  if(imageKeys.some(i=>i===k)){
