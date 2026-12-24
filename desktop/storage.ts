@@ -64,7 +64,7 @@ export async function templates(action:string,name:string,raw:unknown,inputs:str
  const result=await dialog.showSaveDialog({defaultPath:zip?'配置模板.zip':'配置模板.json',filters:[{name:'配置模板',extensions:[zip?'zip':'json']}]})
  if(result.canceled||!result.filePath)return
  const data=encodeTemplate(config(raw))
- return exportFile(result.filePath,inputs,temp=>zip?writeZip(temp,new Map([['template.json',Buffer.from(data)]])):fs.writeFileSync(temp,data,{flag:'wx'}))
+ return exportFile(result.filePath,inputs,temp=>zip?writeZip(temp,new Map([['template.json',Buffer.from(data)]]),false):fs.writeFileSync(temp,data,{flag:'wx'}))
  }
  case 'image':{
  const [file]=await select(['jpg','jpeg','png','ico'])
