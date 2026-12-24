@@ -21,7 +21,7 @@ const original=toFiles({
  'pom.xml':rootPom,
  'ruoyi-admin/pom.xml':'<project><parent><groupId>com.ruoyi</groupId><artifactId>ruoyi</artifactId><version>3.9.3</version></parent><artifactId>ruoyi-admin</artifactId><build><mainClass>com.ruoyi.RuoYiApplication</mainClass></build></project>',
  'ruoyi-admin/src/main/resources/application.yml':'ruoyi:\n  name: 若依\n  version: 3.9.3\nserver:\n  port: 8080\n',
- [appPath]:'package com.ruoyi;\n@SpringBootApplication\npublic class RuoYiApplication {}',
+ [appPath]:'package com.ruoyi;\n@SpringBootApplication\npublic class RuoYiApplication { public static void main(String[] args) {} }',
  'ruoyi-admin/src/main/java/com/ruoyi/config/RuoYiConfig.java':'package com.ruoyi.config;\n@ConfigurationProperties("ruoyi")\npublic class RuoYiConfig { private String captchaType; }',
  'ruoyi-admin/src/main/resources/mapper/Mapper.xml':'<mapper namespace="com.ruoyi.service.Service"><resultMap type="com.ruoyi.domain.Record"/></mapper>',
 })
@@ -54,13 +54,20 @@ test('按内容识别无关文件名的 ZIP，并生成自定义启动类及 Mav
 test('按 Java 注解识别入口，跳过注释与字符串中的同名标识',()=>{
  const files=toFiles({
    'ruoyi-admin/src/main/java/com/ruoyi/Notes.java':
-     'package com.ruoyi;\n/* @SpringBootApplication */\n// @SpringBootApplication\npublic class Notes { String info="@SpringBootApplication"; }'
+     'package com.ruoyi;\n/* @SpringBootApplication */\n// @SpringBootApplication\npublic class Notes { String info="@SpringBootApplication"; public static void main(String[] args) {} }'
  })
  for(const [name,data] of original)files.set(name,data)
  assert.equal(identify(files,'back').application,'RuoYiApplication')
  files.set('ruoyi-admin/src/main/java/com/ruoyi/Other.java',
    Buffer.from('package com.ruoyi;\n@org.springframework.boot.autoconfigure.SpringBootApplication\npublic class Other {}'))
+ assert.equal(identify(files,'back').application,'RuoYiApplication')
+ files.set('ruoyi-admin/src/main/java/com/ruoyi/Launcher.java',
+   Buffer.from('package com.ruoyi;\n@SpringBootApplication\npublic class Launcher { static public void main(String... args) {} }'))
  assert.throws(()=>identify(files,'back'),/多个 Spring Boot/)
+ const adminPom=files.get('ruoyi-admin/pom.xml')!.toString()
+ const plugin='<plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId><configuration><mainClass>com.ruoyi.Launcher</mainClass></configuration></plugin></plugins>'
+ files.set('ruoyi-admin/pom.xml',Buffer.from(adminPom.replace('</build>',plugin+'</build>')))
+ assert.equal(identify(files,'back').application,'Launcher')
 })
 
 test('按原始编码回写文本并保留 YAML 注释',()=>{

@@ -23,7 +23,13 @@ function isBootEntry(data:Buffer){
  if(!data.includes('SpringBootApplication'))return false
  // 同时跳过 Java 8 字面量和注释，避免引号内的 // 吞掉后续注解。
  const code=decode(data).text.replace(/"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,' ')
- return /@\s*(?:org\.springframework\.boot\.autoconfigure\.)?SpringBootApplication\b/.test(code)
+ if(!/@\s*(?:org\.springframework\.boot\.autoconfigure\.)?SpringBootApplication\b/.test(code))return false
+ // 其他配置类也可能使用 SpringBootApplication，只有可执行的 main 方法才是候选入口。
+ const main=/\b((?:(?:public|static|final|synchronized|strictfp)\s+)+)void\s+main\s*\(\s*(?:final\s+)?(?:java\.lang\.)?String\s*(?:(?:\[\s*\]|\.\.\.)\s*[\w$]+|[\w$]+\s*\[\s*\])\s*\)/g
+ for(const [,modifiers] of code.matchAll(main)){
+   if(modifiers.includes('public')&&modifiers.includes('static'))return true
+ }
+ return false
 }
 export function identify(files:Files,side:Side):Project{
  function required(file:string){
@@ -50,7 +56,17 @@ export function identify(files:Files,side:Side):Project{
  if(child.artifactId!==mod||child.parent?.groupId!==root.groupId||child.parent.artifactId!==root.artifactId)throw Error('模块目录或父坐标不一致 '+mod)
  }
  const admin=modules.find(m=>files.has(m+'/src/main/resources/application.yml'))
- const entries=names.filter(n=>n.startsWith(admin+'/src/main/java/')&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
+ const javaRoot=admin+'/src/main/java/'
+ let entries=names.filter(n=>n.startsWith(javaRoot)&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
+ if(entries.length>1){
+   const plugins=pom(required(admin+'/pom.xml')).build?.plugins?.plugin
+   const bootPlugin=[plugins].flat().find(plugin=>plugin?.artifactId==='spring-boot-maven-plugin')
+   const selected=bootPlugin?.configuration?.mainClass
+   if(typeof selected==='string'){
+     const configured=javaRoot+selected.trim().replaceAll('.','/')+'.java'
+     if(entries.includes(configured))entries=[configured]
+   }
+ }
  if(entries.length>1)throw Error('检测到多个 Spring Boot 主启动类，请确认入口')
  const entry=entries[0]
  if(!entry||!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
