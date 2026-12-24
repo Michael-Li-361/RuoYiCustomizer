@@ -17,7 +17,7 @@ export interface Project{
  side:Side; name:string; version:string; title:string; count:number; bytes:number;
  vue?:string; java?:string; boot?:string; group?:string; pkg?:string; modules:string[]
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
- mainProperties?:string[]; springLaunchKeys?:string[]
+ mainProperties?:string[]; springLaunchKeys?:string[]; mavenOptionKeys?:string[]
 }
 export interface Source{info:Project;files:Files}
 // 注释、字符串和字符常量已移除。按括号层级跳过带参数或嵌套的 Java 注解。
@@ -93,6 +93,23 @@ export function mavenPropertyNames(...models:ReturnType<typeof pom>[]){
  return names
 }
 
+// maven.config 随项目复制。仅提取 -D/--define 的键名用于冲突检查。
+function mavenOptionKeys(data:Buffer|undefined){
+ if(!data)return []
+ const text=decode(data).text.replace(/^\s*#[^\r\n]*/gm,'')
+ const args=text.match(/(?:[^\s'"]+|"[^"]*"|'[^']*')+/g)??[]
+ const keys:string[]=[]
+ for(let i=0;i<args.length;i++){
+   const option=args[i].replace(/^(['"])([\s\S]*)\1$/,'$2')
+   const definition=/^(?:-D|--define(?:=|$))(.*)$/.exec(option)
+   if(!definition)continue
+   const value=definition[1]||args[++i]
+   const key=value?.match(/^['"]?([\w.-]+)(?==|['"]?$)/)?.[1]
+   if(key)keys.push(key)
+ }
+ return keys
+}
+
 export function identify(files:Files,side:Side):Project{
  function required(file:string){
  const data=files.get(file)
@@ -144,11 +161,13 @@ export function identify(files:Files,side:Side):Project{
  if(!doc.has(config))throw Error('配置前缀与 application.yml 不一致')
  // Maven 优先解析自身属性。仅将 YAML 已声明且不与 Maven 属性冲突的占位符视为 Spring 配置。
  const mavenLaunchKeys=mavenPropertyNames(root,adminModel)
+ const optionKeys=[...mavenOptionKeys(files.get('.mvn/maven.config')),...mavenOptionKeys(files.get(admin+'/.mvn/maven.config'))]
+ for(const key of optionKeys)mavenLaunchKeys.add(key)
  const springLaunchKeys=new Set<string>()
  for(const [,key] of decode(adminPom).text.matchAll(/\$\{([^{}:\s]+)(?=[:}])/g)){
    if(key.startsWith(config+'.')&&!mavenLaunchKeys.has(key)&&doc.hasIn(key.split('.')))springLaunchKeys.add(key)
  }
- return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],springLaunchKeys:[...springLaunchKeys],prefix:admin.replace(/-admin$/,'')}
+ return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],springLaunchKeys:[...springLaunchKeys],mavenOptionKeys:optionKeys,prefix:admin.replace(/-admin$/,'')}
 }
 
 // 先找根，再排除嵌套的另一端，避免整合工程重复复制。
