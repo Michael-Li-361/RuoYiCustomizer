@@ -92,9 +92,18 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
  }
  text=text.replace(/(<mainClass(?:\s[^>]*)?>)([\s\S]*?)(<\/mainClass\s*>)/g,(_,open,value:string,close)=>
    open+replaceEntry(value)+close)
+ const springKeys=p.springLaunchKeys
+ if(c.config&&springKeys?.length&&file===p.admin+'/pom.xml'){
+   const launch=/<(arguments|commandlineArguments|jvmArguments|systemPropertyVariables|environmentVariables)\b[^>]*>[\s\S]*?<\/\1\s*>/g
+   text=text.replace(/<plugin\b[^>]*>[\s\S]*?<\/plugin\s*>/g,plugin=>{
+     if(!/<artifactId>\s*spring-boot-maven-plugin\s*<\/artifactId>/.test(plugin))return plugin
+     return plugin.replace(launch,args=>args.replace(/(\$\{)([^{}:\s]+)(?=[:}])/g,(all,start,key:string)=>
+       springKeys.includes(key)?start+c.config+key.slice(p.config!.length):all))
+   })
+ }
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
- // POM 占位符引用 Maven 属性，不能随 Spring 配置前缀一起改名。
+ // POM 中的 Spring 启动参数已单独处理，其余 Maven 占位符保持原引用。
  if(c.config&&!file.endsWith('pom.xml')){
  const prefix=quote(p.config!)
  text=text.replace(new RegExp('(@ConfigurationProperties\\(\\s*(?:prefix\\s*=\\s*)?"|\\$\\{|getProperty\\("|^|^\\s*)'+prefix+'(?=\\.|"|:)','gm'),(_,start)=>start+c.config)

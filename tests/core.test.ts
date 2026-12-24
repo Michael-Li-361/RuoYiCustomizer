@@ -83,7 +83,10 @@ test('打包入口解析父模块属性与子模块覆盖，迁移后仍能识�
  const properties='<ruoyi.start-class>${ruoyi.entry.name}</ruoyi.start-class><ruoyi.entry.name>com.ruoyi.Other</ruoyi.entry.name>'
  files.set('pom.xml',Buffer.from(rootPom.replace('</properties>',properties+'</properties>')))
  const plugin='<plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId><executions><execution><goals><goal>repackage</goal></goals><configuration><mainClass>${ruoyi.start-class}</mainClass></configuration></execution></executions></plugin></plugins>'
- const admin=original.get('ruoyi-admin/pom.xml')!.toString().replace(/<mainClass>.*?<\/mainClass>/,plugin)
+ const launch='<configuration><arguments><argument>--logging.file.name=${ruoyi.profile}/application.log</argument><argument>--label=${ruoyi.entry.name}</argument></arguments></configuration>'
+ const admin=original.get('ruoyi-admin/pom.xml')!.toString().replace(/<mainClass>.*?<\/mainClass>/,plugin.replace('<executions>',launch+'<executions>'))
+ const yamlPath='ruoyi-admin/src/main/resources/application.yml'
+ files.set(yamlPath,Buffer.from(files.get(yamlPath)!.toString().replace('  version:', '  profile: /tmp/sample\n  version:')))
  files.set('ruoyi-admin/pom.xml',Buffer.from(admin))
  assert.equal(identify(files,'back').application,'Other')
  const override='<properties><ruoyi.entry.name><![CDATA[com.ruoyi.RuoYiApplication]]></ruoyi.entry.name></properties>'
@@ -96,6 +99,8 @@ test('打包入口解析父模块属性与子模块覆盖，迁移后仍能识�
  assert.equal(pom(output.files.get('pom.xml')!).properties['ruoyi.entry.name'],'org.grid.Other')
  const migrated=output.files.get('ruoyi-admin/pom.xml')!.toString()
  assert.ok(migrated.includes('<mainClass>${ruoyi.start-class}</mainClass>'))
+ assert.ok(migrated.includes('--logging.file.name=${grid.profile}/application.log'))
+ assert.ok(migrated.includes('--label=${ruoyi.entry.name}'))
  assert.ok(migrated.includes('<![CDATA[org.grid.GridMain]]>'))
  for(const value of ['${missing}','${ruoyi.entry.name}']){
    files.set('ruoyi-admin/pom.xml',Buffer.from(admin.replace('<build>',override.replace('com.ruoyi.RuoYiApplication',value)+'<build>')))

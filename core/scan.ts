@@ -17,7 +17,7 @@ export interface Project{
  side:Side; name:string; version:string; title:string; count:number; bytes:number;
  vue?:string; java?:string; boot?:string; group?:string; pkg?:string; modules:string[]
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
- mainProperties?:string[]
+ mainProperties?:string[]; springLaunchKeys?:string[]
 }
 export interface Source{info:Project;files:Files}
 // 注释、字符串和字符常量已移除。按括号层级跳过带参数或嵌套的 Java 注解。
@@ -67,9 +67,7 @@ function resolveMainClass(value:unknown,properties:Record<string,unknown>,used:S
 }
 
 // 打包执行项覆盖插件通用入口。存在多个不同的打包目标时保留歧义提示。
-function packagedMainClass(adminPom:Buffer,parentProperties:Record<string,unknown>,used:Set<string>){
- const admin=pom(adminPom)
- const properties={...parentProperties,...admin.properties}
+function packagedMainClass(admin:ReturnType<typeof pom>,properties:Record<string,unknown>,used:Set<string>){
  const plugins=admin.build?.plugins?.plugin
  const bootPlugin=[plugins].flat().find(plugin=>plugin?.artifactId==='spring-boot-maven-plugin')
  const fallback=resolveMainClass(bootPlugin?.configuration?.mainClass,properties,used)
@@ -112,8 +110,11 @@ export function identify(files:Files,side:Side):Project{
  const admin=modules.find(m=>files.has(m+'/src/main/resources/application.yml'))
  if(!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
  const javaRoot=admin+'/src/main/java/'
+ const adminPom=required(admin+'/pom.xml')
+ const adminModel=pom(adminPom)
+ const properties={...root.properties,...adminModel.properties}
  const mainProperties=new Set<string>()
- const selected=packagedMainClass(required(admin+'/pom.xml'),root.properties,mainProperties)
+ const selected=packagedMainClass(adminModel,properties,mainProperties)
  let entries=names.filter(n=>n.startsWith(javaRoot)&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
  if(entries.length>1&&selected){
    const configured=javaRoot+selected.replaceAll('.','/')+'.java'
@@ -131,7 +132,12 @@ export function identify(files:Files,side:Side):Project{
  if(!config||!pkg||!root.groupId||!root.artifactId)throw Error('无法定位若依配置类、根包或 Maven 坐标')
  const doc=yaml(decode(required(admin+'/src/main/resources/application.yml')).text)
  if(!doc.has(config))throw Error('配置前缀与 application.yml 不一致')
- return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],prefix:admin.replace(/-admin$/,'')}
+ // Maven 优先解析自身属性。仅将 YAML 已声明且不与 Maven 属性冲突的占位符视为 Spring 配置。
+ const springLaunchKeys=new Set<string>()
+ for(const [,key] of decode(adminPom).text.matchAll(/\$\{([^{}:\s]+)(?=[:}])/g)){
+   if(key.startsWith(config+'.')&&!Object.hasOwn(properties,key)&&doc.hasIn(key.split('.')))springLaunchKeys.add(key)
+ }
+ return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],springLaunchKeys:[...springLaunchKeys],prefix:admin.replace(/-admin$/,'')}
 }
 
 // 先找根，再排除嵌套的另一端，避免整合工程重复复制。
