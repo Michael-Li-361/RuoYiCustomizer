@@ -1,5 +1,7 @@
+import {theme} from "./theme"
+import {home} from "./home"
 import {login} from "./login"
-export const base={...login,
+export const base={...login,...theme,...home,
  title:'',english:'',project:'',short:'',version:'',company:'',author:'',description:'',copyright:'',browser:'',top:'',footer:'',
  pkg:'',group:'',artifact:'',prefix:'',brand:'',uiName:'',uiDir:'',serverDir:'',application:'',servlet:'',config:'',jar:'',
  port:'',context:'',webPort:'',proxy:'',upload:'',log:'',captcha:'',maxSize:'',profile:'',

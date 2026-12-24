@@ -1,3 +1,6 @@
+import {themeCss} from './theme'
+import {menuScripts} from './menus'
+import {layout} from './frontend'
 import {frontend} from './frontend'
 import {backend} from './backend'
 import {resources} from './images'
@@ -27,7 +30,7 @@ export function destination(inputs:string[],output:string,c:Config){
  for(const target of [dir,...(c.zip?[dir+'.zip']:[])])if(fs.lstatSync(target,{throwIfNoEntry:false}))throw Error('目标已存在，请换名或换目录 '+target)
  return dir
 }
-export async function plan(inputs:string[],output:string,c:Config,progress:Progress=()=>{}){
+export async function plan(inputs:string[],output:string,c:Config,progress:Progress=()=>{},stamp=new Date().toISOString().replace(/[^0-9]/g,'').slice(0,14)){
  progress(2,'检查项目结构')
  const dir=destination(inputs,output,c)
  progress(8,'读取源码快照')
@@ -60,7 +63,7 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  }
  changes.push({from:from&&roots[side]+from,to:target,diff,reason})
  }
- const images=n?new Map<string,Buffer>():await resources(c)
+ const images=n?menuScripts(src.files,c,stamp):await resources(c)
  for(const [file,before] of src.files){
  try{
  const next=n?move(file,p,n):file
@@ -73,12 +76,13 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  images.delete(file)
  }else if(!n&&/^(package.json|vue.config.js|\.env\..*|src\/.*\.(js|vue|scss))$/.test(file)){
  const source=decode(before)
- data=source.encode(frontend(file,source.text,c))
+ data=source.encode(layout(file,frontend(file,source.text,c),c))
  }
  add(next,data,file,before,n?'包路径、工程引用或后端配置':'页面与系统配置')
  }catch(e){throw Error(file+' · '+String(e))}
  }
  for(const [file,data] of images)add(file,data)
+ if(!n&&c.theme)add('src/assets/styles/customizer.css',Buffer.from(themeCss(c)),'',undefined,'统一 Element UI 主题')
  }
  
  progress(78,'检查旧名称和生成清单')
@@ -86,7 +90,7 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
 }
 export type Plan=Awaited<ReturnType<typeof plan>>
 // 临时目录与目标同卷。仅清理本次创建的临时资源，发布前再次检测已有目录。
-export async function publish(plan:Plan,c:Config,report:string,cancel=()=>false,progress:Progress=()=>{}){
+export async function publish(plan:Plan,c:Config,report:string,cancel=()=>false,progress:Progress=()=>{},stamp=new Date().toISOString().replace(/[^0-9]/g,'').slice(0,14)){
  const {dir,files}=plan
  const stage=fs.mkdtempSync(path.join(path.dirname(dir),'.customizer-'))
  const temp=path.join(stage,'project')
