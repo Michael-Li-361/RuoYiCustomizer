@@ -1,5 +1,5 @@
 import type {Config} from './config'
-import type {Project} from './scan'
+import {mavenPropertyNames,pom,type Project} from './scan'
 import {safePart} from './files'
 
 const reserved=new Set('abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null _'.split(' '))
@@ -64,7 +64,34 @@ export function maven(text:string,file:string,p:Project,n:Names,c:Config){
  return result
 }
 
-export function references(file:string,text:string,p:Project,n:Names,c:Config){
+// 在忽略注释的副本上定位参数，再按原始偏移写回，保留注释和布局。
+function springLaunchReferences(text:string,before:string,after:string,springKeys:string[],mavenKeys:Set<string>){
+ const xml=text.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g,section=>
+   section.startsWith('<!--')?' '.repeat(section.length):section)
+ const edits:{offset:number;key:string;renamed:string}[]=[]
+ for(const plugin of xml.matchAll(/<plugin\b[^>]*>[\s\S]*?<\/plugin\s*>/g)){
+   if(!/<artifactId>\s*spring-boot-maven-plugin\s*<\/artifactId>/.test(plugin[0]))continue
+   const launch=/<(arguments|commandlineArguments|jvmArguments|systemPropertyVariables|environmentVariables)\b[^>]*>[\s\S]*?<\/\1\s*>/g
+   for(const arg of plugin[0].matchAll(launch)){
+     for(const ref of arg[0].matchAll(/\$\{([^{}:\s]+)(?=[:}])/g)){
+       const key=ref[1]
+       if(!springKeys.includes(key))continue
+       const renamed=after+key.slice(before.length)
+       if(mavenKeys.has(renamed))throw Error('Spring 启动参数与 Maven 属性冲突 '+renamed+'，请选择其他配置前缀')
+       edits.push({offset:plugin.index+arg.index+ref.index+2,key,renamed})
+     }
+   }
+ }
+ const parts:string[]=[]
+ let offset=0
+ for(const edit of edits){
+   parts.push(text.slice(offset,edit.offset),edit.renamed)
+   offset=edit.offset+edit.key.length
+ }
+ return parts.join('')+text.slice(offset)
+}
+
+export function references(file:string,text:string,p:Project,n:Names,c:Config,parentPom?:string){
  if(file.endsWith('pom.xml'))text=maven(text,file,p,n,c)
  if(/\.(bat|sh|cmd)$/.test(file)){
  const admin=quote(p.admin!)
@@ -94,18 +121,9 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
    open+replaceEntry(value)+close)
  const springKeys=p.springLaunchKeys
  if(c.config&&c.config!==p.config&&springKeys?.length&&file===p.admin+'/pom.xml'){
-   const mavenKeys=new Set(p.mavenLaunchKeys)
-   if(mavenKeys.has(p.name+'.version'))mavenKeys.add(n.artifact+'.version')
-   const launch=/<(arguments|commandlineArguments|jvmArguments|systemPropertyVariables|environmentVariables)\b[^>]*>[\s\S]*?<\/\1\s*>/g
-   text=text.replace(/<plugin\b[^>]*>[\s\S]*?<\/plugin\s*>/g,plugin=>{
-     if(!/<artifactId>\s*spring-boot-maven-plugin\s*<\/artifactId>/.test(plugin))return plugin
-     return plugin.replace(launch,args=>args.replace(/(\$\{)([^{}:\s]+)(?=[:}])/g,(all,start,key:string)=>{
-       if(!springKeys.includes(key))return all
-       const renamed=c.config+key.slice(p.config!.length)
-       if(mavenKeys.has(renamed))throw Error('Spring 启动参数与 Maven 属性冲突 '+renamed+'，请选择其他配置前缀')
-       return start+renamed
-     }))
-   })
+   const parent=parentPom&&pom(Buffer.from(maven(parentPom,'pom.xml',p,n,c)))
+   const managed=mavenPropertyNames(parent,pom(Buffer.from(text)))
+   text=springLaunchReferences(text,p.config!,c.config,springKeys,managed)
  }
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)

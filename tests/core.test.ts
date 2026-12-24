@@ -141,6 +141,32 @@ test('Maven 启动参数保留 profile 属性并拒绝新前缀的同名属性',
    await writeZip(input,files)
    await assert.rejects(plan([input],dir,setting),/Maven 属性冲突 grid\.profile/)
  }
+ const commented='<arguments><!-- <argument>--logging.file.name=${ruoyi.profile}/app.log</argument> --></arguments>'
+ files.set(adminPath,Buffer.from(admin.replace(/<arguments>.*?<\/arguments>/,commented).replace('</project>',profile('grid.profile')+'</project>')))
+ const commentedInput=dir+'/commented.zip'
+ await writeZip(commentedInput,files)
+ const result=await plan([commentedInput],dir,setting)
+ assert.ok(result.files.get(adminPath)!.toString().includes(commented))
+}))
+
+test('重命名 Maven 版本属性后，Spring 可使用腾出的前缀',()=>withTemp(async dir=>{
+ const files=new Map(original)
+ const yamlPath='ruoyi-admin/src/main/resources/application.yml'
+ files.set(yamlPath,Buffer.from(files.get(yamlPath)!.toString().replace(/^ruoyi:/,'stock:')))
+ const configPath='ruoyi-admin/src/main/java/com/ruoyi/config/RuoYiConfig.java'
+ files.set(configPath,Buffer.from(files.get(configPath)!.toString().replace('Properties("ruoyi")','Properties("stock")')))
+ const adminPath='ruoyi-admin/pom.xml'
+ const plugin='<plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId><configuration><jvmArguments>-Dtest.version=${stock.version}</jvmArguments></configuration></plugin></plugins>'
+ const admin=files.get(adminPath)!.toString().replace(/<mainClass>.*?<\/mainClass>/,plugin)
+ files.set(adminPath,Buffer.from(admin))
+ const input=dir+'/version.zip'
+ await writeZip(input,files)
+ const setting={...base,project:'grid',front:false,merged:true,config:'ruoyi',artifact:'grid'}
+ const result=await plan([input],dir,setting)
+ assert.equal(pom(result.files.get('pom.xml')!).properties['ruoyi.version'],undefined)
+ assert.equal(pom(result.files.get('pom.xml')!).properties['grid.version'],'3.9.3')
+ assert.ok(result.files.get(adminPath)!.toString().includes('-Dtest.version=${ruoyi.version}'))
+ await assert.rejects(plan([input],dir,{...setting,config:'grid'}),/Maven 属性冲突 grid\.version/)
 }))
 
 test('按原始编码回写文本并保留 YAML 注释',()=>{

@@ -76,7 +76,8 @@ export async function plan(inputs:string[],output:string,c:Config,progress:Progr
  let data=before
  if(n&&/\.(java|xml|properties|ya?ml|vm|txt|bat|sh|cmd)$/.test(file)){
  const source=decode(before)
- data=source.encode(backend(file,references(file,source.text,p,n,c),c,n.config))
+ const parentPom=file===p.admin+'/pom.xml'&&p.springLaunchKeys?.length?decode(src.files.get('pom.xml')!).text:undefined
+ data=source.encode(backend(file,references(file,source.text,p,n,c,parentPom),c,n.config))
  }else if(!n&&images.has(file)){
  data=images.get(file)!
  images.delete(file)
