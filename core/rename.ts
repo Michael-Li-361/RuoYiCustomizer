@@ -59,7 +59,7 @@ export function maven(text:string,file:string,p:Project,n:Names,c:Config){
  })
  const propertyName=quote(property)
  result=result.replaceAll('$'+'{'+property+'}','$'+'{'+mapped+'}')
- result=result.replace(new RegExp('<'+propertyName+'>(\\\s*)([^<]*?)(\\\s*)</'+propertyName+'>'),(_,left,value,right)=>'<'+mapped+'>'+left+(value===p.version?version:value)+right+'</'+mapped+'>')
+ result=result.replace(new RegExp('<'+propertyName+'>(\\s*)([^<]*?)(\\s*)</'+propertyName+'>'),(_,left,value,right)=>'<'+mapped+'>'+left+(value===p.version?version:value)+right+'</'+mapped+'>')
  if(file.startsWith(p.admin!+'/')&&c.jar)result=result.replace(/<finalName>.*?<\/finalName>/,'<finalName>'+n.jar+'</finalName>').replace(/<warName>.*?<\/warName>/,'<warName>'+n.jar+'</warName>')
  return result
 }
