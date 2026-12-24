@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import iconv from 'iconv-lite'
+import {base} from '../core/config'
+import {destination,plan,publish,type Plan} from '../core/engine'
+import {decode,readTree,safePath,writeZip} from '../core/files'
+import {patchYaml} from '../core/backend'
+import {identify,pom,scan} from '../core/scan'
+import {maven,move,naming,references} from '../core/rename'
+import {config,decodeTemplate,encodeTemplate,preset} from '../core/templates'
+import {themeCss} from '../core/theme'
+import {resources} from '../core/images'
+
+const toFiles=(files:Record<string,string>)=>new Map(Object.entries(files).map(([name,text])=>[name,Buffer.from(text)]))
+const rootPom='<project><groupId>com.ruoyi</groupId><artifactId>ruoyi</artifactId><version>3.9.3</version><modules><module>ruoyi-admin</module></modules><properties><java.version>1.8</java.version><spring-boot.version>2.5.15</spring-boot.version><ruoyi.version>  3.9.3  </ruoyi.version></properties><dependencyManagement><dependencies><dependency><groupId>com.ruoyi</groupId><artifactId>ruoyi-admin</artifactId><version>${ruoyi.version}</version></dependency></dependencies></dependencyManagement></project>'
+const appPath='ruoyi-admin/src/main/java/com/ruoyi/RuoYiApplication.java'
+const original=toFiles({
+ 'pom.xml':rootPom,
+ 'ruoyi-admin/pom.xml':'<project><parent><groupId>com.ruoyi</groupId><artifactId>ruoyi</artifactId><version>3.9.3</version></parent><artifactId>ruoyi-admin</artifactId><build><mainClass>com.ruoyi.RuoYiApplication</mainClass></build></project>',
+ 'ruoyi-admin/src/main/resources/application.yml':'ruoyi:\n  name: 若依\n  version: 3.9.3\nserver:\n  port: 8080\n',
+ [appPath]:'package com.ruoyi;\n@SpringBootApplication\npublic class RuoYiApplication {}',
+ 'ruoyi-admin/src/main/java/com/ruoyi/config/RuoYiConfig.java':'package com.ruoyi.config;\n@ConfigurationProperties("ruoyi")\npublic class RuoYiConfig { private String captchaType; }',
+ 'ruoyi-admin/src/main/resources/mapper/Mapper.xml':'<mapper namespace="com.ruoyi.service.Service"><resultMap type="com.ruoyi.domain.Record"/></mapper>',
+})
+
+async function withTemp(run:(dir:string)=>Promise<void>){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ruoyi-test-'))
+ try{await run(dir)}
+ finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+
+test('按内容识别无关文件名的 ZIP，并生成自定义启动类及 Maven 坐标',()=>withTemp(async dir=>{
+ const input=path.join(dir,'snapshot.zip')
+ await writeZip(input,original)
+ const originalZip=fs.readFileSync(input)
+ const source=(await scan([input])).back!
+ assert.equal(source.info.application,'RuoYiApplication')
+ const settings={...base,front:false,pkg:'com.zcdl.powergrid',group:'com.zcdl.powergrid',artifact:'power-grid',prefix:'powergrid',brand:'PowerGrid',version:'1.0.0',application:'ServerMain',port:'8088',project:'result',merged:true,zip:true}
+ const output=await plan([input],dir,settings)
+ assert.equal(identify(output.files,'back').application,'ServerMain')
+ assert.equal(pom(output.files.get('pom.xml')!).properties['power-grid.version'],'1.0.0')
+ assert.match(output.files.get('pom.xml')!.toString(),/<power-grid.version>  1\.0\.0  <\/power-grid.version>/)
+ assert.match(output.files.get('powergrid-admin/pom.xml')!.toString(),/<mainClass>com\.zcdl\.powergrid\.ServerMain<\/mainClass>/)
+ await publish(output,settings,'测试报告')
+ assert.deepEqual(fs.readFileSync(input),originalZip)
+ assert.match(fs.readFileSync(path.join(output.dir,'powergrid-admin/src/main/resources/application.yml'),'utf8'),/port: 8088/)
+ assert.ok((await readTree(output.dir+'.zip')).has('修改报告.md'))
+ await assert.rejects(plan([input],dir,settings),/目标已存在/)
+}))
+
+test('按原始编码回写文本并保留 YAML 注释',()=>{
+ const original=iconv.encode('# 中文说明\r\nserver:\r\n  port: 8080 # 端口\r\n','gb18030')
+ const input=decode(original)
+ assert.equal(input.encoding,'gb18030')
+ assert.equal(iconv.decode(input.encode(patchYaml(input.text,{'server.port':8088})),'gb18030'),'# 中文说明\r\nserver:\r\n  port: 8088 # 端口\r\n')
+})
+
+test('迁移 Java 物理目录和 XML 引用，保留第三方 Maven 依赖',()=>{
+ const input=identify(original,'back')
+ const settings={...base,pkg:'com.ruoyi.sample',group:'com.sample',prefix:'sample',brand:'Sample'}
+ const names=naming(input,settings)
+ assert.equal(move(appPath,input,names),'sample-admin/src/main/java/com/ruoyi/sample/SampleApplication.java')
+ const mapper=original.get('ruoyi-admin/src/main/resources/mapper/Mapper.xml')!.toString()
+ assert.match(references('Mapper.xml',mapper,input,names,settings),/namespace="com\.ruoyi\.sample\.service\.Service"/)
+ const external='<dependency><groupId>org.external</groupId><artifactId>ruoyi-admin</artifactId><version>3.9.3</version></dependency>'
+ assert.equal(maven(external,'pom.xml',input,names,settings),external)
+ assert.throws(()=>naming(input,{...settings,pkg:'com.class'}),/Java 标识符/)
+ assert.throws(()=>naming(input,{...settings,artifact:'sample-admin'}),/重复/)
+})
+
+test('导入导出模板，生成独立主题，拒绝无效字段和图像',async()=>{
+ const settings={...preset(1),title:'智慧电力管理平台'}
+ assert.deepEqual(decodeTemplate(encodeTemplate(settings)),settings)
+ assert.ok(themeCss(settings).includes(settings.primary))
+ assert.throws(()=>config({...settings,unexpected:true}),/不支持的字段/)
+ await assert.rejects(resources({...settings,logo:'data:image/png;base64,AAAA'}))
+})
+
+test('模板 ZIP 在项目单文件上限之外可完成容量往返',()=>withTemp(async dir=>{
+ const file=path.join(dir,'template.zip')
+ const entry=Buffer.alloc(33*1024*1024,0x20)
+ await writeZip(file,new Map([['template.json',entry]]),false)
+ await assert.rejects(readTree(file),/超出导入限制/)
+ assert.deepEqual((await readTree(file,72*1024*1024,72*1024*1024)).get('template.json'),entry)
+}))
+
+test('拒绝路径重叠、Windows 保留路径和无法识别的工程',()=>withTemp(async dir=>{
+ const source=path.join(dir,'输入 源码')
+ const output=path.join(source,'多层 Output')
+ fs.mkdirSync(output,{recursive:true})
+ fs.writeFileSync(path.join(source,'说明.txt'),'样本')
+ assert.throws(()=>destination([source],output,{...base,project:'result'}),/路径重叠/)
+ assert.throws(()=>safePath('images/nul.png'),/保留名/)
+ assert.throws(()=>safePath('../output'),/非法文件名/)
+ await assert.rejects(scan([source]),/未识别/)
+ const damaged=path.join(dir,'damaged.zip')
+ fs.writeFileSync(damaged,'invalid')
+ await assert.rejects(scan([damaged]))
+ const partial=new Map(original)
+ partial.delete('ruoyi-admin/pom.xml')
+ assert.throws(()=>identify(partial,'back'),/缺少/)
+ assert.throws(()=>identify(new Map(),'front'),/缺少 package.json/)
+}))
+
+test('取消、目标冲突与写入失败都清除暂存资源',()=>withTemp(async dir=>{
+ const output={dir:path.join(dir,'result'),files:toFiles({'file.txt':'文件'})} as Plan
+ await assert.rejects(publish(output,base,'',()=>true),/已取消/)
+ assert.deepEqual(fs.readdirSync(dir),[])
+ const invalid={...output,files:toFiles({'file.txt':'文件','file.txt/child.txt':'冲突'})}
+ await assert.rejects(publish(invalid,base,''))
+ assert.deepEqual(fs.readdirSync(dir),[])
+ fs.writeFileSync(output.dir+'.zip','既有文件')
+ await assert.rejects(publish(output,{...base,zip:true},''))
+ assert.deepEqual(fs.readdirSync(dir),['result.zip'])
+ assert.equal(fs.readFileSync(output.dir+'.zip','utf8'),'既有文件')
+}))
