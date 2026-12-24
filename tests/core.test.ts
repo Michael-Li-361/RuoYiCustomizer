@@ -89,6 +89,9 @@ test('迁移 Java 物理目录和 XML 引用，保留第三方 Maven 依赖',()=
  const mainClass='<mainClass>\r\n  com.ruoyi.RuoYiApplication\r\n</mainClass>'
  assert.equal(references('pom.xml',mainClass,input,names,settings),
    '<mainClass>\r\n  com.ruoyi.sample.SampleApplication\r\n</mainClass>')
+ const cdata='<mainClass>\n  <![CDATA[com.ruoyi.RuoYiApplication]]>\n</mainClass>'
+ assert.equal(references('pom.xml',cdata,input,names,settings),
+   '<mainClass>\n  <![CDATA[com.ruoyi.sample.SampleApplication]]>\n</mainClass>')
  assert.throws(()=>naming(input,{...settings,pkg:'com.class'}),/Java 标识符/)
  assert.throws(()=>naming(input,{...settings,artifact:'sample-admin'}),/重复/)
 })

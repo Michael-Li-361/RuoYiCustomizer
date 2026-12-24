@@ -80,7 +80,9 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
  }
  const pattern=new RegExp('https?://[^\\s"<>]+|(?<![\\w])(?:'+[...tokens.keys()].sort((a,b)=>b.length-a.length).map(quote).join('|')+')(?!\\w)','g')
  if(file.endsWith('pom.xml')){
- text=text.replace(/<mainClass\s*>[^<]*<\/mainClass\s*>/g,v=>v.replace(pattern,t=>tokens.get(t)||t))
+ // 同时保留多行缩进和 CDATA 边界，只替换 mainClass 元素内的标识符。
+ text=text.replace(/(<mainClass(?:\s[^>]*)?>)([\s\S]*?)(<\/mainClass\s*>)/g,(_,open,value:string,close)=>
+   open+value.replace(pattern,t=>tokens.get(t)||t)+close)
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
  if(c.config){
