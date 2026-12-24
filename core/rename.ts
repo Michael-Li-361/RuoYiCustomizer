@@ -80,9 +80,18 @@ export function references(file:string,text:string,p:Project,n:Names,c:Config){
  }
  const pattern=new RegExp('https?://[^\\s"<>]+|(?<![\\w])(?:'+[...tokens.keys()].sort((a,b)=>b.length-a.length).map(quote).join('|')+')(?!\\w)','g')
  if(file.endsWith('pom.xml')){
- // 同时保留多行缩进和 CDATA 边界，只替换 mainClass 元素内的标识符。
+ // 保留属性引用和 CDATA，只处理入口实际引用的父、子 POM 属性。
+ const entryToken=new RegExp('\\$\\{[^{}]+\\}|'+pattern.source,'g')
+ const replaceEntry=(value:string)=>value.replace(entryToken,t=>tokens.get(t)||t)
+ const keys=p.mainProperties
+ if(keys?.length&&(file==='pom.xml'||file===p.admin+'/pom.xml')){
+   const property=/(<([\w.:-]+)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2\s*>)/g
+   text=text.replace(/(<properties\b[^>]*>)([\s\S]*?)(<\/properties\s*>)/g,(_,open,body:string,close)=>
+     open+body.replace(property,(all,start,key,value,end)=>
+       key!=='mainClass'&&keys.includes(key)?start+replaceEntry(value)+end:all)+close)
+ }
  text=text.replace(/(<mainClass(?:\s[^>]*)?>)([\s\S]*?)(<\/mainClass\s*>)/g,(_,open,value:string,close)=>
-   open+value.replace(pattern,t=>tokens.get(t)||t)+close)
+   open+replaceEntry(value)+close)
  }else text=text.replace(pattern,t=>tokens.get(t)||t)
  if(c.author)text=text.replace(/(@author\s+)ruoyi\b/gi,(_,prefix)=>prefix+c.author)
  if(c.config){

@@ -77,6 +77,32 @@ test('按 Java 注解识别入口，跳过注释与字符串中的同名标识',
  assert.throws(()=>identify(files,'back'),/多个 Spring Boot/)
 })
 
+test('打包入口解析父模块属性与子模块覆盖，迁移后仍能识别',()=>withTemp(async dir=>{
+ const files=new Map(original)
+ files.set(appPath.replace('RuoYiApplication','Other'),Buffer.from(original.get(appPath)!.toString().replace('RuoYiApplication','Other')))
+ const properties='<start-class>${entry.name}</start-class><entry.name>com.ruoyi.Other</entry.name>'
+ files.set('pom.xml',Buffer.from(rootPom.replace('</properties>',properties+'</properties>')))
+ const plugin='<plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId><executions><execution><goals><goal>repackage</goal></goals><configuration><mainClass>${start-class}</mainClass></configuration></execution></executions></plugin></plugins>'
+ const admin=original.get('ruoyi-admin/pom.xml')!.toString().replace(/<mainClass>.*?<\/mainClass>/,plugin)
+ files.set('ruoyi-admin/pom.xml',Buffer.from(admin))
+ assert.equal(identify(files,'back').application,'Other')
+ const override='<properties><entry.name><![CDATA[com.ruoyi.RuoYiApplication]]></entry.name></properties>'
+ files.set('ruoyi-admin/pom.xml',Buffer.from(admin.replace('<build>',override+'<build>')))
+ assert.equal(identify(files,'back').application,'RuoYiApplication')
+ const input=path.join(dir,'properties.zip')
+ await writeZip(input,files)
+ const output=await plan([input],dir,{...base,project:'grid',front:false,merged:true,pkg:'org.grid',application:'GridMain'})
+ assert.equal(identify(output.files,'back').application,'GridMain')
+ assert.equal(pom(output.files.get('pom.xml')!).properties['entry.name'],'org.grid.Other')
+ const migrated=output.files.get('ruoyi-admin/pom.xml')!.toString()
+ assert.ok(migrated.includes('<mainClass>${start-class}</mainClass>'))
+ assert.ok(migrated.includes('<![CDATA[org.grid.GridMain]]>'))
+ for(const value of ['${missing}','${entry.name}']){
+   files.set('ruoyi-admin/pom.xml',Buffer.from(admin.replace('<build>',override.replace('com.ruoyi.RuoYiApplication',value)+'<build>')))
+   assert.throws(()=>identify(files,'back'),/多个 Spring Boot/)
+ }
+}))
+
 test('入口参数支持 Java 8 注解、嵌套注解和可变参数',()=>{
  const files=new Map(original)
  for(const argument of ['@NotNull String[] args','final @javax.validation.Valid String... args','@Rule(value=@Inner()) String @Marker [] 参数']){

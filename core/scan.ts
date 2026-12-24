@@ -17,6 +17,7 @@ export interface Project{
  side:Side; name:string; version:string; title:string; count:number; bytes:number;
  vue?:string; java?:string; boot?:string; group?:string; pkg?:string; modules:string[]
  prefix?:string; config?:string; application?:string; classes:string[]; admin?:string
+ mainProperties?:string[]
 }
 export interface Source{info:Project;files:Files}
 // 注释、字符串和字符常量已移除。按括号层级跳过带参数或嵌套的 Java 注解。
@@ -51,18 +52,34 @@ function isBootEntry(data:Buffer){
  }
  return false
 }
+// 只展开项目 POM 声明的属性，限制替换次数与长度以处理循环引用。
+function resolveMainClass(value:unknown,properties:Record<string,unknown>,used:Set<string>){
+ if(typeof value!=='string')return
+ let name=value.trim()
+ for(let i=0;i<64&&name.length<=4096;i++){
+   const ref=/\$\{([^{}]+)\}/.exec(name)
+   if(!ref)return name
+   const replacement=properties[ref[1]]
+   if(typeof replacement!=='string'||replacement.length>4096)return
+   used.add(ref[1])
+   name=name.replace(ref[0],()=>replacement.trim())
+ }
+}
+
 // 打包执行项覆盖插件通用入口。存在多个不同的打包目标时保留歧义提示。
-function packagedMainClass(adminPom:Buffer){
- const plugins=pom(adminPom).build?.plugins?.plugin
+function packagedMainClass(adminPom:Buffer,parentProperties:Record<string,unknown>,used:Set<string>){
+ const admin=pom(adminPom)
+ const properties={...parentProperties,...admin.properties}
+ const plugins=admin.build?.plugins?.plugin
  const bootPlugin=[plugins].flat().find(plugin=>plugin?.artifactId==='spring-boot-maven-plugin')
- const fallback=bootPlugin?.configuration?.mainClass
+ const fallback=resolveMainClass(bootPlugin?.configuration?.mainClass,properties,used)
  const executions=[bootPlugin?.executions?.execution].flat()
  const targets=new Set<string>()
  for(const execution of executions){
    if(![execution?.goals?.goal].flat().includes('repackage'))continue
-   const main=execution.configuration?.mainClass??fallback
-   if(typeof main!=='string'||!main.trim())return
-   targets.add(main.trim())
+   const main=resolveMainClass(execution.configuration?.mainClass??fallback,properties,used)
+   if(!main)return
+   targets.add(main)
  }
  if(targets.size>1)return
  return targets.size?[...targets][0]:fallback
@@ -93,18 +110,18 @@ export function identify(files:Files,side:Side):Project{
  if(child.artifactId!==mod||child.parent?.groupId!==root.groupId||child.parent.artifactId!==root.artifactId)throw Error('模块目录或父坐标不一致 '+mod)
  }
  const admin=modules.find(m=>files.has(m+'/src/main/resources/application.yml'))
+ if(!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
  const javaRoot=admin+'/src/main/java/'
+ const mainProperties=new Set<string>()
+ const selected=packagedMainClass(required(admin+'/pom.xml'),root.properties,mainProperties)
  let entries=names.filter(n=>n.startsWith(javaRoot)&&n.endsWith('.java')&&isBootEntry(files.get(n)!))
- if(entries.length>1){
-   const selected=packagedMainClass(required(admin+'/pom.xml'))
-   if(typeof selected==='string'){
-     const configured=javaRoot+selected.trim().replaceAll('.','/')+'.java'
-     if(entries.includes(configured))entries=[configured]
-   }
+ if(entries.length>1&&selected){
+   const configured=javaRoot+selected.replaceAll('.','/')+'.java'
+   if(entries.includes(configured))entries=[configured]
  }
  if(entries.length>1)throw Error('检测到多个 Spring Boot 主启动类，请确认入口')
  const entry=entries[0]
- if(!entry||!admin)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
+ if(!entry)throw Error('缺少 application.yml 或 Spring Boot 主启动类')
  const pkg=decode(required(entry)).text.match(/package\s+([\w.]+)\s*;/)?.[1]
  const application=entry.split('/').pop()!.slice(0,-5)
  const brand=application.endsWith('Application')?application.slice(0,-11):''
@@ -114,7 +131,7 @@ export function identify(files:Files,side:Side):Project{
  if(!config||!pkg||!root.groupId||!root.artifactId)throw Error('无法定位若依配置类、根包或 Maven 坐标')
  const doc=yaml(decode(required(admin+'/src/main/resources/application.yml')).text)
  if(!doc.has(config))throw Error('配置前缀与 application.yml 不一致')
- return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,prefix:admin.replace(/-admin$/,'')}
+ return {...stats,name:root.artifactId,version:root.version,title:String(doc.getIn([config,'name'])),group:root.groupId,java,boot,pkg,application,classes,config,modules,admin,mainProperties:[...mainProperties],prefix:admin.replace(/-admin$/,'')}
 }
 
 // 先找根，再排除嵌套的另一端，避免整合工程重复复制。
